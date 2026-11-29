@@ -1,0 +1,3 @@
+# Utilisé seulement si vous déployez avec la ligne de commande Supabase
+[functions.vendeurs]
+verify_jwt = false
