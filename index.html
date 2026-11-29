@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#161616">
+  <meta name="description" content="Boutique en ligne : mode, beauté, maison, électronique et plus.">
+  <link rel="apple-touch-icon" href="img/apple.png">
+  <title>Boutique en ligne</title>
+  <link rel="icon" href="img/icone.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="evitement" href="#contenu" data-action="evitement">Aller au contenu</a>
+  <form name="vendeur" method="POST" data-netlify="true" netlify-honeypot="bot-field" hidden>
+    <input type="hidden" name="subject" value="Nouvelle demande vendeur EMarket">
+    <input name="bot-field"><input name="nom"><input name="email" type="email"><input name="telephone"><input name="ville"><input name="boutique"><input name="categorie"><input name="produits"><input name="experience"><input name="livraison"><input name="accord">
+  </form>
+  <div id="bandeau"></div>
+  <header id="entete"></header>
+  <main id="contenu" tabindex="-1"></main>
+  <footer id="pied"></footer>
+  <div id="tiroir"></div>
+  <dialog id="fenetre"></dialog>
+  <div id="message" role="status" aria-live="polite"></div>
+  <noscript>Veuillez activer JavaScript pour utiliser la boutique.</noscript>
+  <script src="js/config.js"></script>
+  <script src="js/vendor/supabase.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/espace.js"></script>
+  <script src="js/installer.js"></script>
+</body>
+</html>
