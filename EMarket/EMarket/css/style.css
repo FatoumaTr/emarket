@@ -50,7 +50,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
 .titre{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}.titre h1,.titre h2{margin:0}
 .categories{display:grid;grid-template-columns:repeat(9,1fr);gap:16px}
 .categorie{text-align:center;text-decoration:none;font-weight:700;font-size:.9rem}
-.categorie img{border-radius:50%;margin-bottom:10px;transition:transform .25s,border-radius .25s}.categorie:hover img{transform:translateY(-6px);border-radius:28%}
+.categorie img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:50%;margin-bottom:10px;transition:transform .25s,border-radius .25s}.categorie:hover img{transform:translateY(-6px);border-radius:28%}
 .grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px}
 .produit{background:#fff;border:1px solid var(--trait);border-radius:20px;overflow:hidden;display:flex;flex-direction:column;transition:box-shadow .25s,opacity .5s,translate .5s}
 .produit:hover{box-shadow:var(--ombre)}
@@ -161,3 +161,5 @@ dialog p{margin-top:14px}
 .corrections{background:#fdeae4;color:#8f2706;border-radius:12px;padding:12px 14px}.corrections ul{padding-left:20px}
 dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:.92rem}dt{color:var(--gris)}
 .etiquette.refusee{background:#f8d5cb;color:#8f2706}
+.tableau img{object-fit:cover}
+.apercu-categorie{width:110px;height:110px;object-fit:cover;border-radius:50%;margin:0 auto}

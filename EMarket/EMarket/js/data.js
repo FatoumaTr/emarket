@@ -219,7 +219,7 @@
         l.status = s;
         if (s === "livree") {
           l.delivered_at = new Date().toISOString();
-          l.commission = db().profiles.find(x => x.id === l.vendor_id).role === "vendor" ? Math.round(l.unit_price * l.quantity * C.COMMISSION / 100) : 0;
+          l.commission = !window.GRATUIT && db().profiles.find(x => x.id === l.vendor_id).role === "vendor" ? Math.round(l.unit_price * l.quantity * C.COMMISSION / 100) : 0;
         } else l.commission = 0;
         sauver();
       },
@@ -277,6 +277,11 @@
       }
     };
   }
+
+  /* Période de lancement sans commission (heure de Dakar = UTC). */
+  const debut = C.DEBUT_COMMISSION ? new Date(C.DEBUT_COMMISSION + "T00:00:00Z") : null;
+  const jour = d => d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).replace(/^1 /, "1er ");
+  window.GRATUIT = debut && Date.now() < debut ? { fin: jour(new Date(debut - 864e5)), debut: jour(debut) } : null;
 
   window.controlerProduit = controlerProduit;
   try { window.DB = DEMO ? demonstration() : production(); }

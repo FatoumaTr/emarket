@@ -208,6 +208,7 @@
       <li>Vous confirmez ou refusez chaque commande dans les 24 heures.</li>
       <li>Vous organisez la livraison avec la cliente et annoncez ses frais avant de livrer.</li>
       <li>Les coordonnées des clientes servent uniquement à traiter leurs commandes.</li>
+      ${window.GRATUIT ? html`<li><b>Lancement : aucune commission jusqu'au ${window.GRATUIT.fin} inclus.</b> La règle ci-dessous s'applique aux articles livrés à partir du ${window.GRATUIT.debut}.</li>` : ""}
       <li><b>Commission : ${C.COMMISSION} %</b> sur chaque article livré, calculée sur son prix, hors frais de livraison. Exemple : pour 15 000 F CFA vendus, la commission est de ${prix(Math.round(15000 * C.COMMISSION / 100))}.</li>
       <li><b>Chaque lundi</b>, vous envoyez à la boutique le cumul des commissions de la semaine précédente (lundi au dimanche), par Wave ou Orange Money, au numéro communiqué par la boutique. Le montant figure dans votre espace, rubrique « Commissions ».</li>
       <li>Vous marquez chaque article « Livré » le jour de la remise.</li>

@@ -6,6 +6,7 @@ window.CONFIG = Object.freeze({
   WHATSAPP: "+221781736565",            // numéro de la boutique, ex : "221771234567"
   VILLE: "Dakar, Sénégal",
   COMMISSION: 10,          // % affiché ; le même taux est à régler dans supabase/schema.sql (taux_commission)
+  DEBUT_COMMISSION: "2027-03-01",
   SUPABASE_URL: "https://zuqqajwxqwaflumrlhhs.supabase.co",        // ex : "https://xxxx.supabase.co"
   SUPABASE_KEY: "sb_publishable_SAMgR71l2iG7p3B5zpdbVg_t31kLruS"         // clé publique "publishable" ou "anon". JAMAIS "secret" ni "service_role" !
 });

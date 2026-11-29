@@ -83,7 +83,7 @@
       <div class="chiffres"><div class="fort"><span>${admin() ? "À recevoir maintenant" : "À verser maintenant"}</span><b>${prix(somme(dues))}</b></div>
         <div><span>Semaine en cours</span><b>${prix(somme(l.filter(s => !s.paye && enCours(s))))}</b></div>
         <div><span>${admin() ? "Déjà reçu" : "Déjà versé"}</span><b>${prix(somme(l.filter(s => s.paye)))}</b></div></div>
-      <p class="aide">${window.CONFIG.COMMISSION} % sur les articles livrés. Le cumul d'une semaine (lundi au dimanche) est à envoyer le lundi suivant.</p>
+      <p class="aide">${window.GRATUIT ? "Aucune commission jusqu'au " + window.GRATUIT.fin + " inclus. Ensuite : " : ""}${window.CONFIG.COMMISSION} % sur les articles livrés. Le cumul d'une semaine (lundi au dimanche) est à envoyer le lundi suivant.</p>
       ${l.length ? html`<div class="tableau"><table><thead><tr><th>Semaine</th>${admin() ? html`<th>Vendeur</th>` : ""}<th>Ventes livrées</th><th>Commission</th><th>État</th></tr></thead><tbody>
         ${l.map(s => html`<tr><td>${jour(s.debut)} au ${jour(new Date(s.debut.getTime() + 6 * 864e5))}</td>${admin() ? html`<td>${nomVendeur(s.vendeur)}</td>` : ""}<td>${prix(s.ventes)}</td><td><b>${prix(s.montant)}</b></td>
           <td>${s.paye ? html`<span class="etiquette livree">Reçue</span>` : html`<span class="etiquette ${enCours(s) ? "confirmee" : "nouvelle"}">${enCours(s) ? "En cours" : "À verser"}</span> ${admin() ? html`<button class="bouton clair" data-action="commission-recue" data-ids="${s.ids.join(",")}">Marquer reçue</button>` : ""}`}</td></tr>`)}</tbody></table></div>`
@@ -187,6 +187,16 @@
 
   async function agir(promesse, texte) { await promesse; await naviguer(true); dire(texte); }
 
+  /* Numérote les catégories 1, 2, 3… en plaçant celle choisie au rang demandé. */
+  async function ranger(id, nom, rang) {
+    const liste = await DB.categories();
+    const choisie = liste.find(c => id ? c.id === id : c.name === nom);
+    const ordre = liste.filter(c => c !== choisie);
+    if (choisie) ordre.splice(Math.max(0, rang - 1), 0, choisie);
+    for (const [i, c] of ordre.entries())
+      if (c.position !== i + 1) await DB.enregistrerCategorie({ name: c.name, image: c.image, position: i + 1 }, c.id);
+  }
+
   /* Les valeurs commençant par = + - @ sont neutralisées pour qu'Excel ne les exécute pas. */
   const cellule = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
   function exporter() {
@@ -246,7 +256,7 @@
     classer: el => agir(DB.classer(Number(el.dataset.id)), "Signalement classé"),
     activer: el => agir(DB.activerVendeur(el.dataset.id, el.dataset.actif === "1"), "Vendeur mis à jour"),
     "suppr-produit": el => { if (confirm("Supprimer définitivement ce produit ?")) return agir(DB.supprimerProduit(Number(el.dataset.id)), "Produit supprimé"); },
-    "suppr-categorie": el => { if (confirm("Supprimer cette catégorie ?")) return agir(DB.supprimerCategorie(Number(el.dataset.id)), "Catégorie supprimée"); },
+    "suppr-categorie": el => { if (confirm("Supprimer cette catégorie ?")) return agir(DB.supprimerCategorie(Number(el.dataset.id)).then(() => ranger()), "Catégorie supprimée"); },
     produit: el => {
       const p = S.produits.find(x => x.id === Number(el.dataset.id)) || {};
       fenetre(p.id ? "Modifier le produit" : "Nouveau produit", html`<form data-form="produit" data-id="${p.id || ""}" class="formulaire" novalidate>
@@ -266,8 +276,10 @@
       const images = ["mode-femme", "mode-homme", "beaute", "cosmetiques", "maison", "electronique", "alimentation", "enfants", "accessoires", "autre"];
       fenetre(c.id ? "Modifier la catégorie" : "Nouvelle catégorie", html`<form data-form="categorie" data-id="${c.id || ""}" class="formulaire">
         <label>Nom<input name="name" required minlength="2" maxlength="40" value="${c.name || ""}"></label>
-        <label>Illustration<select name="image">${images.map(i => html`<option value="img/cat-${i}.svg" ${c.image === "img/cat-" + i + ".svg" ? brut("selected") : ""}>${i.replace("-", " ")}</option>`)}</select></label>
-        <label>Position<input type="number" name="position" required min="1" max="999" value="${c.position || S.categories.length + 1}"></label>
+        ${c.image ? html`<img class="apercu-categorie" src="${photo(c.image)}" alt="Image actuelle">` : ""}
+        <label>Votre photo (JPG, PNG ou WebP)<input type="file" name="fichier" accept="image/jpeg,image/png,image/webp"></label>
+        <label>Sans photo, utiliser un dessin<select name="image">${c.image && !c.image.startsWith("img/") ? html`<option value="${c.image}" selected>garder ma photo actuelle</option>` : ""}${images.map(i => html`<option value="img/cat-${i}.svg" ${c.image === "img/cat-" + i + ".svg" ? brut("selected") : ""}>${i.replace("-", " ")}</option>`)}</select></label>
+        <label>Position (les autres se décalent automatiquement)<input type="number" name="position" required min="1" max="${S.categories.length + (c.id ? 0 : 1)}" value="${c.id ? S.categories.findIndex(x => x.id === c.id) + 1 : S.categories.length + 1}"></label>
         <button class="bouton grand">Enregistrer</button></form>`);
     }
   });
@@ -309,7 +321,14 @@
     },
     blocage: f => agir(DB.moderer(Number(f.dataset.id), true, f.elements.motif.value.trim()), "Produit bloqué"),
     vendeur: f => { const d = Object.fromEntries(new FormData(f)); return agir(DB.ajouterVendeur(d), "Vendeur ajouté"); },
-    categorie: f => { const d = Object.fromEntries(new FormData(f)); return agir(DB.enregistrerCategorie({ name: d.name.trim(), image: d.image, position: Number(d.position) }, Number(f.dataset.id) || null), "Catégorie enregistrée"); },
+    async categorie(f) {
+      const d = new FormData(f), id = Number(f.dataset.id) || null, fichier = d.get("fichier");
+      const c = { name: d.get("name").trim(), image: d.get("image"), position: Number(d.get("position")) };
+      if (c.name.length < 2) throw new Error("Nom de 2 caractères minimum");
+      if (fichier?.size) c.image = await DB.envoyerPhoto(await preparerPhoto(fichier), S.moi);
+      await DB.enregistrerCategorie(c, id);
+      await agir(ranger(id, c.name, c.position), "Catégorie enregistrée");
+    },
     async motdepasse(f) {
       if (f.elements.mdp.value !== f.elements.mdp2.value) throw new Error("Les deux mots de passe sont différents");
       await DB.changerMotDePasse(f.elements.mdp.value); f.reset(); dire("Mot de passe modifié");
