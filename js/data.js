@@ -4,7 +4,31 @@
   const C = window.CONFIG;
   const DEMO = !C.SUPABASE_URL;
 
+  /* Garde-fou : une clé secrète ne doit jamais se trouver dans le site. */
+  function cleSecrete(k) {
+    if (/^sb_secret_/.test(k)) return true;
+    try { return JSON.parse(atob(k.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role === "service_role"; } catch (e) { return false; }
+  }
+
+  /* Mêmes contrôles que la base : ils permettent d'afficher tout ce qu'il faut corriger. */
+  function controlerProduit(p, aUnePhoto) {
+    const pb = [];
+    if ((p.name || "").trim().length < 2) pb.push("Nom du produit obligatoire");
+    if (!p.category_id) pb.push("Choisissez une catégorie");
+    if (!Number.isInteger(p.price) || p.price < 1 || p.price > 1e8) pb.push("Prix invalide");
+    if (!Number.isInteger(p.stock) || p.stock < 0 || p.stock > 100000) pb.push("Stock invalide (0 à 100 000)");
+    if ((p.description || "").length > 1000) pb.push("Description trop longue");
+    if (!p.published) return pb; // un brouillon masqué peut être complété plus tard
+    if ((p.name || "").trim().length < 3) pb.push("Nom de 3 caractères minimum");
+    if ((p.description || "").trim().length < 20) pb.push("Description de 20 caractères minimum");
+    if (p.price < 50) pb.push("Prix de 50 F CFA minimum");
+    if (p.old_price && p.old_price <= p.price) pb.push("L'ancien prix doit être supérieur au prix actuel");
+    if (!aUnePhoto) pb.push("Ajoutez une photo du produit");
+    return pb;
+  }
+
   function production() {
+    if (cleSecrete(C.SUPABASE_KEY)) throw new Error("Clé secrète détectée dans config.js : utilisez la clé publique et régénérez la clé secrète");
     const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY, {
       auth: { storage: window.sessionStorage }   // déconnexion à la fermeture de l'onglet
     });
@@ -12,7 +36,15 @@
     const traduire = m => /Invalid login/i.test(m) ? "E-mail ou mot de passe incorrect"
       : /row-level security|permission denied/i.test(m) ? "Action non autorisée"
       : /foreign key/i.test(m) ? "Impossible : des produits utilisent encore cette catégorie"
-      : /duplicate key/i.test(m) ? "Ce nom existe déjà" : m;
+      : /duplicate key/i.test(m) ? "Ce nom existe déjà"
+      : /check constraint/i.test(m) ? "Valeur invalide : vérifiez les prix, le stock et la longueur des textes" : m;
+    const fonction = async corps => {
+      const { data, error } = await sb.functions.invoke("vendeurs", { body: corps });
+      if (!error) return data;
+      const detail = await error.context?.json?.().catch(() => null);
+      throw new Error(detail?.erreur || "Service indisponible pour le moment. Réessayez plus tard.");
+    };
+    let jetonUtilise = "";
     const moi = async () => {
       const { data } = await sb.auth.getSession();
       if (!data.session) return null;
@@ -56,6 +88,24 @@
         return ok(await q);
       },
       statut: async (id, s) => { ok(await sb.rpc("set_item_status", { p_item: id, p_status: s })); },
+      demanderVendeur: d => fonction({ ...d, action: "demander" }),
+      demandes: async () => ok(await sb.from("vendor_applications").select("*").order("created_at", { ascending: false }).limit(300)),
+      decider: (id, action, motif) => fonction({ action, id, motif }),
+      relancer: vendeur => fonction({ action: "relancer", vendeur }),
+      async activer(jeton, type, mdp) {
+        if (jetonUtilise !== jeton) { // le lien ne sert qu'une fois : on ne le revérifie pas si seul le mot de passe a échoué
+          const { error } = await sb.auth.verifyOtp({ token_hash: jeton, type });
+          if (error) throw new Error("Lien expiré ou déjà utilisé : demandez-en un nouveau à la boutique");
+          jetonUtilise = jeton;
+        }
+        ok(await sb.auth.updateUser({ password: mdp }));
+        if (!await moi()) throw new Error("Ce compte n'a pas accès à la boutique");
+      },
+      signaler: async (id, motif) => { ok(await sb.rpc("report_product", { p_product: id, p_reason: motif })); },
+      signalements: async () => ok(await sb.from("product_reports").select("*").eq("handled", false).order("created_at", { ascending: false }).limit(200)),
+      classer: async id => { ok(await sb.from("product_reports").update({ handled: true }).eq("id", id)); },
+      moderer: async (id, bloquer, motif) => { ok(await sb.from("products").update(bloquer ? { blocked: true, blocked_reason: motif, published: false } : { blocked: false, blocked_reason: "" }).eq("id", id).select().single()); },
+      paiement: async (id, paye) => { ok(await sb.rpc("set_item_payment", { p_item: id, p_paid: paye })); },
       payerCommissions: async ids => { ok(await sb.rpc("pay_commissions", { p_ids: ids })); },
       vendeurs: async () => ok(await sb.from("profiles").select("*").order("created_at")),
       ajouterVendeur: async v => { ok(await sb.rpc("admin_add_vendor", { p_email: v.email, p_shop: v.boutique, p_phone: v.tel })); },
@@ -69,7 +119,7 @@
 
   /* ---------- Démonstration (données fictives, aucune sécurité réelle) ---------- */
   function demonstration() {
-    const CLE = "boutique-demo-v2";
+    const CLE = "boutique-demo-v3";
     let memoire = null, session = null;
     try { session = sessionStorage.getItem(CLE); } catch (e) { /* stockage indisponible */ }
 
@@ -89,7 +139,7 @@
         products: P.map((p, i) => ({ id: i + 1, name: p[0], category_id: p[1], price: p[2], old_price: p[3], stock: p[4], vendor_id: p[5],
           image: cats[p[1] - 1].image, published: true, created_at: new Date(Date.now() - i * 864e5).toISOString(),
           description: "Article de démonstration. Remplacez-le par votre propre produit, avec votre photo et votre description." })),
-        orders: [], order_items: []
+        orders: [], order_items: [], demandes: [], signalements: []
       };
     }
     function db() {
@@ -120,7 +170,7 @@
         });
         const id = ++d.seq, ref = "CMD-" + Math.random().toString(16).slice(2, 10).toUpperCase();
         d.orders.push({ id, reference: ref, customer_name: c.nom, phone: tel, address: c.adresse, note: c.note, created_at: new Date().toISOString() });
-        choisis.forEach(([p, q]) => d.order_items.push({ id: ++d.seq, order_id: id, product_id: p.id, vendor_id: p.vendor_id, product_name: p.name, unit_price: p.price, quantity: q, status: "nouvelle" }));
+        choisis.forEach(([p, q]) => d.order_items.push({ id: ++d.seq, order_id: id, product_id: p.id, vendor_id: p.vendor_id, product_name: p.name, unit_price: p.price, quantity: q, status: "nouvelle", payment_status: "non_paye" }));
         sauver(); return ref;
       },
       async suivre(ref, tel) {
@@ -139,7 +189,14 @@
       mesProduits: async m => copie(db().products.filter(p => m.role === "admin" || p.vendor_id === m.id)),
       async enregistrerProduit(prod, id) {
         const d = db();
-        if (id) Object.assign(d.products.find(p => p.id === id), prod);
+        const ancien = d.products.find(p => p.id === id), futur = Object.assign({ published: true, description: "" }, ancien, prod);
+        if (futur.blocked && futur.published) throw new Error("Produit bloqué par l'administrateur : " + futur.blocked_reason);
+        const contenu = ["name", "description", "category_id", "price", "old_price", "image"];
+        if (futur.published && (!ancien || !ancien.published || contenu.some(k => k in prod && prod[k] !== ancien[k]))) {
+          const pb = controlerProduit(futur, !!futur.image);
+          if (pb.length) throw new Error("Produit à corriger : " + pb.join(" ; "));
+        }
+        if (id) Object.assign(ancien, prod);
         else d.products.unshift(Object.assign({ id: ++d.seq, created_at: new Date().toISOString() }, prod));
         sauver();
       },
@@ -155,13 +212,50 @@
         if (s === "confirmee") {
           if (!p || p.stock < l.quantity) throw new Error("Stock insuffisant : mettez à jour le stock du produit");
           p.stock -= l.quantity;
-        } else if (s === "annulee" && l.status === "confirmee" && p) p.stock += l.quantity;
+        } else if (s === "annulee") {
+          if (l.payment_status === "paye") throw new Error("Article marqué payé : annulez d'abord le paiement");
+          if (p) p.stock += l.quantity;
+        }
         l.status = s;
         if (s === "livree") {
           l.delivered_at = new Date().toISOString();
-          l.commission = db().profiles.find(x => x.id === l.vendor_id).role === "vendor" ? Math.round(l.unit_price * l.quantity * C.COMMISSION / 100) : 0;
+          l.commission = !window.GRATUIT && db().profiles.find(x => x.id === l.vendor_id).role === "vendor" ? Math.round(l.unit_price * l.quantity * C.COMMISSION / 100) : 0;
         } else l.commission = 0;
         sauver();
+      },
+      async demanderVendeur(v) {
+        if (v["bot-field"]) return;
+        const d = db(), email = v.email.trim().toLowerCase();
+        if (d.demandes.some(x => x.email === email && x.status === "en_attente")) return;
+        d.demandes.unshift({ id: ++d.seq, full_name: v.nom, email, phone: v.telephone, city: v.ville, shop_name: v.boutique, category: v.categorie,
+          products: v.produits, experience: v.experience, delivery: v.livraison, status: "en_attente", refusal_reason: "", created_at: new Date().toISOString() });
+        sauver();
+      },
+      demandes: async () => copie(db().demandes),
+      async decider(id, action, motif) {
+        const d = db(), a = d.demandes.find(x => x.id === id);
+        if (!a || a.status !== "en_attente") throw new Error("Cette demande a déjà été traitée");
+        if (action === "accepter") {
+          const p = d.profiles.find(x => x.email === a.email);
+          if (p?.role === "admin") throw new Error("Cet e-mail appartient à un administrateur");
+          if (p) p.active = true;
+          else d.profiles.push({ id: "v" + (++d.seq), email: a.email, shop_name: a.shop_name, phone: a.phone, role: "vendor", active: true });
+        }
+        a.status = action === "accepter" ? "acceptee" : "refusee"; a.refusal_reason = motif || ""; a.decided_at = new Date().toISOString();
+        sauver(); return { ok: true, demo: true };
+      },
+      async relancer() { throw new Error("Disponible après la connexion à Supabase"); },
+      async activer() { throw new Error("Disponible après la connexion à Supabase"); },
+      async signaler(id, motif) { db().signalements.unshift({ id: ++db().seq, product_id: id, reason: motif, handled: false, created_at: new Date().toISOString() }); sauver(); },
+      signalements: async () => copie(db().signalements.filter(s => !s.handled && db().products.some(p => p.id === s.product_id))),
+      async classer(id) { db().signalements.find(s => s.id === id).handled = true; sauver(); },
+      async moderer(id, bloquer, motif) {
+        Object.assign(db().products.find(p => p.id === id), bloquer ? { blocked: true, blocked_reason: motif, published: false } : { blocked: false, blocked_reason: "" }); sauver();
+      },
+      async paiement(id, paye) {
+        const l = db().order_items.find(x => x.id === id);
+        if (!["confirmee", "livree"].includes(l.status)) throw new Error("Confirmez d'abord la commande");
+        l.payment_status = paye ? "paye" : "non_paye"; sauver();
       },
       async payerCommissions(ids) { db().order_items.filter(l => ids.includes(l.id) && !l.commission_paid_at).forEach(l => { l.commission_paid_at = new Date().toISOString(); }); sauver(); },
       vendeurs: async () => copie(db().profiles),
@@ -184,6 +278,16 @@
     };
   }
 
-  window.DB = DEMO ? demonstration() : production();
+  /* Période de lancement sans commission (heure de Dakar = UTC). */
+  const debut = C.DEBUT_COMMISSION ? new Date(C.DEBUT_COMMISSION + "T00:00:00Z") : null;
+  const jour = d => d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).replace(/^1 /, "1er ");
+  window.GRATUIT = debut && Date.now() < debut ? { fin: jour(new Date(debut - 864e5)), debut: jour(debut) } : null;
+
+  window.controlerProduit = controlerProduit;
+  try { window.DB = DEMO ? demonstration() : production(); }
+  catch (e) {
+    // configuration invalide : on l'affiche au lieu de laisser une page blanche
+    window.DB = new Proxy({}, { get: () => async () => { throw e; } });
+  }
   window.DEMO = DEMO;
 })();

@@ -39,7 +39,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
 .hero .bouton{background:var(--mangue);border-color:var(--mangue);color:var(--nuit)}.hero .bouton.clair{background:none;border-color:#fff;color:#fff}
 .scene{position:relative;height:460px}
 .flotte{position:absolute;background:#fff;padding:10px;border-radius:24px;box-shadow:0 28px 50px rgba(0,0,0,.35);color:var(--nuit);text-decoration:none;font-weight:700;text-align:center;animation:flotter 7s ease-in-out infinite;transition:scale .3s}
-.flotte img{border-radius:17px;width:100%;margin-bottom:6px}.flotte:hover{scale:1.06;z-index:3}
+.flotte img{border-radius:17px;width:100%;aspect-ratio:1;object-fit:cover;margin-bottom:6px}.flotte:hover{scale:1.06;z-index:3}
 .f1{width:41%;left:0;top:3%;rotate:-5deg}.f2{width:31%;right:8%;top:0;rotate:6deg;animation-delay:-2s}
 .f3{width:33%;left:31%;bottom:-2%;rotate:4deg;animation-delay:-4s;z-index:2}.f4{width:32%;right:0;bottom:2%;rotate:-4deg;animation-delay:-5.5s}
 @keyframes flotter{50%{transform:translateY(-18px)}}
@@ -50,7 +50,7 @@ button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
 .titre{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}.titre h1,.titre h2{margin:0}
 .categories{display:grid;grid-template-columns:repeat(9,1fr);gap:16px}
 .categorie{text-align:center;text-decoration:none;font-weight:700;font-size:.9rem}
-.categorie img{border-radius:50%;margin-bottom:10px;transition:transform .25s,border-radius .25s}.categorie:hover img{transform:translateY(-6px);border-radius:28%}
+.categorie img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:50%;margin-bottom:10px;transition:transform .25s,border-radius .25s}.categorie:hover img{transform:translateY(-6px);border-radius:28%}
 .grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px}
 .produit{background:#fff;border:1px solid var(--trait);border-radius:20px;overflow:hidden;display:flex;flex-direction:column;transition:box-shadow .25s,opacity .5s,translate .5s}
 .produit:hover{box-shadow:var(--ombre)}
@@ -155,3 +155,11 @@ dialog p{margin-top:14px}
 /* Devenir vendeur */
 .vendre{max-width:760px;margin-top:36px;display:grid;gap:20px}
 .vendre ol{padding-left:20px;display:grid;gap:8px}.vendre .formulaire{margin:0}.vendre .formulaire h2{margin:0}
+/* Version 2 */
+.signaler{background:none;border:0;color:var(--gris);text-decoration:underline;font-size:.88rem}
+.etats{display:flex;gap:6px;flex-wrap:wrap}
+.corrections{background:#fdeae4;color:#8f2706;border-radius:12px;padding:12px 14px}.corrections ul{padding-left:20px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:.92rem}dt{color:var(--gris)}
+.etiquette.refusee{background:#f8d5cb;color:#8f2706}
+.tableau img{object-fit:cover}
+.apercu-categorie{width:110px;height:110px;object-fit:cover;border-radius:50%;margin:0 auto}

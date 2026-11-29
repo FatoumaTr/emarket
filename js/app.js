@@ -98,7 +98,9 @@
 
   function accueil() {
     const promos = etat.produits.filter(p => p.old_price > p.price && p.stock > 0).slice(0, 4);
-    const flottant = (n, f, t) => html`<a class="flotte f${n}" href="#/boutique"><img src="img/cat-${f}.svg" alt=""><span>${t}</span></a>`;
+    // la bannière montre 4 rayons, en priorité ceux qui ont une vraie photo
+    const aPhoto = c => !String(c.image).startsWith("img/");
+    const vedettes = [...etat.categories.filter(aPhoto), ...etat.categories.filter(c => !aPhoto(c))].slice(0, 4);
     return html`
       <section class="hero"><div class="largeur">
         <div class="accroche">
@@ -108,7 +110,7 @@
           <div class="boutons"><a class="bouton grand" href="#/boutique">Découvrir la boutique</a><a class="bouton grand clair" href="#rayons" data-action="rayons">Voir les rayons</a></div>
         </div>
         <div class="scene" aria-label="Quelques rayons">
-          ${flottant(1, "mode-femme", "Mode")}${flottant(2, "beaute", "Beauté")}${flottant(3, "electronique", "High-tech")}${flottant(4, "accessoires", "Accessoires")}
+          ${vedettes.map((c, i) => html`<a class="flotte f${i + 1}" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt=""><span>${c.name}</span></a>`)}
         </div>
       </div></section>
       <ul class="atouts largeur">
@@ -162,6 +164,7 @@
           <p class="stock ${p.stock > 5 ? "ok" : p.stock ? "bas" : "non"}">${p.stock > 5 ? "En stock" : p.stock ? "Plus que " + p.stock + " en stock" : "Rupture de stock"}</p>
           <p class="description">${p.description}</p>
           ${p.stock > 0 ? html`<button class="bouton grand" data-action="ajouter" data-id="${p.id}">Ajouter au panier</button>` : ""}
+          <button class="signaler" data-action="signaler" data-id="${p.id}">Signaler ce produit</button>
         </div></div>
       ${proches.length ? html`<section class="bloc"><h2>Dans le même rayon</h2>${grille(proches)}</section>` : ""}
     </div>`;
@@ -200,17 +203,19 @@
     <h1>Devenir vendeur sur ${C.NOM}</h1>
     <section class="carte"><h2>À lire avant de répondre</h2><ol>
       <li>La boutique étudie chaque demande. Elle peut l'accepter ou la refuser.</li>
+      <li>Une fois accepté, vous publiez vos produits librement. La boutique peut masquer ou supprimer un produit interdit ou signalé.</li>
+      <li>Tous les vendeurs ont les mêmes droits et les mêmes règles. Vous encaissez directement vos ventes, notamment à la livraison.</li>
       <li>Vous vendez uniquement des produits autorisés, authentiques et dont l'état est clairement décrit.</li>
       <li>Vos photos, vos prix et vos stocks sont exacts et mis à jour par vous.</li>
-      <li>Vous confirmez ou annulez chaque commande dans les 24 heures.</li>
+      <li>Vous confirmez ou refusez chaque commande dans les 24 heures.</li>
       <li>Vous organisez la livraison avec la cliente et annoncez ses frais avant de livrer.</li>
       <li>Les coordonnées des clientes servent uniquement à traiter leurs commandes.</li>
+      ${window.GRATUIT ? html`<li><b>Lancement : aucune commission jusqu'au ${window.GRATUIT.fin} inclus.</b> La règle ci-dessous s'applique aux articles livrés à partir du ${window.GRATUIT.debut}.</li>` : ""}
       <li><b>Commission : ${C.COMMISSION} %</b> sur chaque article livré, calculée sur son prix, hors frais de livraison. Exemple : pour 15 000 F CFA vendus, la commission est de ${prix(Math.round(15000 * C.COMMISSION / 100))}.</li>
       <li><b>Chaque lundi</b>, vous envoyez à la boutique le cumul des commissions de la semaine précédente (lundi au dimanche), par Wave ou Orange Money, au numéro communiqué par la boutique. Le montant figure dans votre espace, rubrique « Commissions ».</li>
       <li>Vous marquez chaque article « Livré » le jour de la remise.</li>
       <li>La boutique peut désactiver un compte qui ne respecte pas ces règles.</li></ol></section>
     <form data-form="candidature" class="formulaire carte">
-      <input type="hidden" name="subject" value="Nouvelle demande vendeur EMarket">
       <h2>Votre demande</h2>
       <div class="deux"><label>Prénom et nom<input name="nom" required maxlength="80" autocomplete="name"></label><label>Adresse e-mail<input type="email" name="email" required maxlength="120" autocomplete="email"></label></div>
       <div class="deux"><label>Téléphone / WhatsApp<input type="tel" name="telephone" required minlength="9" maxlength="20" autocomplete="tel"></label><label>Quartier et ville<input name="ville" required maxlength="80"></label></div>
@@ -221,9 +226,22 @@
       <label>Comment livrez-vous ?<input name="livraison" required maxlength="200" placeholder="Moi-même, livreur, retrait sur place…"></label>
       <label class="piege" aria-hidden="true">Ne pas remplir<input name="bot-field" tabindex="-1" autocomplete="off"></label>
       <label class="case"><input type="checkbox" name="accord" value="oui" required> J'ai lu et j'accepte les règles ci-dessus</label>
-      <p class="aide">Vos réponses sont envoyées à la boutique, via son hébergeur, pour étudier votre demande.</p>
+      <p class="aide">Vos réponses sont enregistrées et envoyées à la boutique pour étudier votre demande.</p>
       <button class="bouton grand">Envoyer ma demande</button>
     </form></div>`;
+
+  let lienActivation = null;
+  function activation(q) {
+    const jeton = q.get("token_hash"), type = q.get("type");
+    if (jeton && ["invite", "recovery"].includes(type)) {
+      lienActivation = { jeton, type };
+      history.replaceState(null, "", "#/activer"); // le jeton ne reste pas dans l'adresse
+    }
+    if (!lienActivation) return html`<div class="largeur vide"><h1>Lien incomplet</h1><p>Ouvrez le lien reçu par e-mail, ou demandez-en un nouveau à la boutique.</p><a class="bouton" href="#/espace">Espace vendeur</a></div>`;
+    return html`<div class="largeur vendre"><h1>Choisissez votre mot de passe</h1>
+      <form data-form="activation" class="formulaire carte"><label>Mot de passe (10 caractères minimum)<input type="password" name="mdp" required minlength="10" autocomplete="new-password"></label>
+        <label>Confirmer<input type="password" name="mdp2" required minlength="10" autocomplete="new-password"></label><button class="bouton grand">Activer mon compte</button></form></div>`;
+  }
 
   function tiroir(ouvert) {
     const t = $("#tiroir");
@@ -275,6 +293,7 @@
         else if (parts[0] === "merci") poser(zone, html`<div class="largeur vide merci"><span class="coche">✓</span><h1>Merci, votre commande est enregistrée !</h1><p>Référence : <strong>${(parts[1] || "").slice(0, 20)}</strong></p><p>Le vendeur vous appellera pour confirmer la livraison.</p><p>Notez cette référence : elle permet de suivre votre commande.</p><div class="boutons"><a class="bouton" href="#/suivi">Suivre ma commande</a><a class="bouton clair" href="#/">Retour à l'accueil</a></div></div>`);
         else if (parts[0] === "suivi") poser(zone, suivi());
         else if (parts[0] === "vendre") poser(zone, devenirVendeur());
+        else if (parts[0] === "activer") poser(zone, activation(q));
         else poser(zone, accueil());
         animer();
       }
@@ -292,7 +311,14 @@
     plus: el => majPanier(el, 1), moins: el => majPanier(el, -1), retirer: el => majPanier(el, -99),
     rayons: () => $("#rayons").scrollIntoView({ behavior: "smooth" }),
     evitement: () => $("#contenu").focus(),
-    recharger: () => naviguer()
+    recharger: () => naviguer(),
+    signaler: el => {
+      const d = $("#fenetre");
+      document.body.append($("#message"));
+      poser(d, html`<div class="titre"><h2>Signaler ce produit</h2><button type="button" class="fermer" data-action="fermer" aria-label="Fermer">×</button></div>
+        <form data-form="signalement" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Quel est le problème ?<textarea name="motif" required minlength="5" maxlength="300" rows="3"></textarea></label><button class="bouton">Envoyer</button></form>`);
+      d.showModal();
+    }
   };
   function majPanier(el, d) {
     changer(Number(el.dataset.id), d);
@@ -308,19 +334,24 @@
     recherche: f => { location.hash = "#/boutique?q=" + encodeURIComponent(f.elements.q.value.trim()); },
     async suivi(f) {
       const l = await DB.suivre(f.elements.ref.value, f.elements.tel.value);
-      const noms = { nouvelle: "En attente de confirmation", confirmee: "Confirmée, en préparation", livree: "Livrée", annulee: "Annulée" };
+      const noms = { nouvelle: "En attente de confirmation", confirmee: "Confirmée, en préparation", refusee: "Refusée par le vendeur", livree: "Livrée", annulee: "Annulée" };
       poser($("#resultat"), l.length ? html`<p>Commande du ${new Date(l[0].created_at).toLocaleDateString("fr-FR", { dateStyle: "long" })}</p>
-        <ul class="lignes">${l.map(x => html`<li><div><b>${x.quantity} × ${x.product_name}</b><span>${prix(x.unit_price * x.quantity)}</span><span><span class="etiquette ${x.status}">${noms[x.status]}</span></span></div></li>`)}</ul>`
+        <ul class="lignes">${l.map(x => html`<li><div><b>${x.quantity} × ${x.product_name}</b><span>${prix(x.unit_price * x.quantity)}</span><span class="etats"><span class="etiquette ${x.status}">Livraison : ${noms[x.status]}</span>${["confirmee", "livree"].includes(x.status) ? html`<span class="etiquette ${x.payment_status === "paye" ? "livree" : "nouvelle"}">Paiement : ${x.payment_status === "paye" ? "reçu" : "à faire"}</span>` : ""}</span></div></li>`)}</ul>`
         : html`<p class="vide">Aucune commande trouvée. Vérifiez la référence et le numéro.</p>`);
     },
     async candidature(f) {
-      if (!/^https?:$/.test(location.protocol) || window.APERCU) throw new Error("Aperçu : l'envoi fonctionnera quand la boutique sera en ligne");
-      const corps = new URLSearchParams(new FormData(f));
-      corps.set("form-name", "vendeur");
-      const r = await fetch("/", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: corps.toString() }).catch(() => null);
-      if (!r || !r.ok) throw new Error("Envoi impossible pour le moment. Vos réponses sont conservées, réessayez plus tard.");
-      poser($("#contenu"), html`<div class="largeur vide merci"><span class="coche">✓</span><h1>Demande envoyée</h1><p>La boutique vous contactera après lecture de vos réponses.</p><a class="bouton" href="#/">Retour à l'accueil</a></div>`);
+      await DB.demanderVendeur(Object.fromEntries(new FormData(f)));
+      poser($("#contenu"), html`<div class="largeur vide merci"><span class="coche">✓</span><h1>Demande envoyée</h1><p>La boutique vous répondra après lecture de vos réponses. Surveillez votre e-mail, y compris les spams.</p>${DEMO ? html`<p class="aide">Démonstration : la demande est visible dans l'espace administrateur, aucun e-mail n'est envoyé.</p>` : ""}<a class="bouton" href="#/">Retour à l'accueil</a></div>`);
       window.scrollTo(0, 0);
+    },
+    async activation(f) {
+      if (f.elements.mdp.value !== f.elements.mdp2.value) throw new Error("Les deux mots de passe sont différents");
+      await DB.activer(lienActivation.jeton, lienActivation.type, f.elements.mdp.value);
+      lienActivation = null; location.hash = "#/espace/tableau"; dire("Compte activé, bienvenue !");
+    },
+    async signalement(f) {
+      await DB.signaler(Number(f.dataset.id), f.elements.motif.value.trim());
+      $("#fenetre").close(); dire("Merci, le produit a été signalé à la boutique");
     },
     async commande(f) {
       const d = Object.fromEntries(new FormData(f));

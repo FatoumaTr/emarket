@@ -3,9 +3,10 @@
 window.CONFIG = Object.freeze({
   NOM: "EMarket",
   SLOGAN: "Le marché de nos vendeurs, à portée de main",
-  WHATSAPP: "",            // numéro de la boutique, ex : "221771234567"
+  WHATSAPP: "+221781736565",            // numéro de la boutique, ex : "221771234567"
   VILLE: "Dakar, Sénégal",
   COMMISSION: 10,          // % affiché ; le même taux est à régler dans supabase/schema.sql (taux_commission)
-  SUPABASE_URL: "",        // ex : "https://xxxx.supabase.co"
-  SUPABASE_KEY: ""         // clé publique "anon" ou "publishable". JAMAIS la clé secrète !
+  DEBUT_COMMISSION: "2027-03-01",
+  SUPABASE_URL: "https://zuqqajwxqwaflumrlhhs.supabase.co",        // ex : "https://xxxx.supabase.co"
+  SUPABASE_KEY: "sb_publishable_SAMgR71l2iG7p3B5zpdbVg_t31kLruS"         // clé publique "publishable" ou "anon". JAMAIS "secret" ni "service_role" !
 });
