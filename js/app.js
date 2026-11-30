@@ -10,6 +10,18 @@
   const rendre = v => Array.isArray(v) ? v.map(rendre).join("") : v && v.brut !== undefined ? v.brut : v === false || v == null ? "" : echap(v);
   const html = (t, ...v) => brut(t.reduce((a, s, i) => a + s + (i < v.length ? rendre(v[i]) : ""), ""));
   const poser = (el, h) => { el.innerHTML = h.brut; };
+  /* Chaque champ mot de passe reçoit un bouton pour voir ce que l'on écrit. */
+  new MutationObserver(() => document.querySelectorAll('input[type="password"]:not([data-voir])').forEach(champ => {
+    champ.dataset.voir = "1"; champ.autocapitalize = "off"; champ.spellcheck = false;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "voir-mdp"; b.textContent = "Afficher le mot de passe";
+    b.addEventListener("click", () => {
+      const cache = champ.type === "password";
+      champ.type = cache ? "text" : "password";
+      b.textContent = cache ? "Masquer le mot de passe" : "Afficher le mot de passe";
+    });
+    champ.after(b);
+  })).observe(document.body, { childList: true, subtree: true });
   const prix = n => Number(n).toLocaleString("fr-FR") + " F CFA";
   const photo = u => /^(img\/|https:\/\/|data:image\/(jpeg|png|webp);)/.test(u || "") ? u : "img/cat-autre.svg";
 

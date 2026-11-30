@@ -3,11 +3,16 @@
 (function () {
   "use strict";
   const { $, html, brut, poser, prix, photo, dire, actions, formulaires, naviguer } = window.UI;
-  const S = { moi: null, produits: [], lignes: [], categories: [], vendeurs: [], filtre: "toutes", onglet: "", demandes: [], signalements: [] };
+  const S = { moi: null, produits: [], lignes: [], categories: [], vendeurs: [], filtre: "toutes", onglet: "", demandes: [], signalements: [], vue: "miennes" };
   const NOMS = { nouvelle: "Nouvelle", confirmee: "Confirmée", refusee: "Refusée", livree: "Livrée", annulee: "Annulée" };
   const ETATS = { en_attente: ["nouvelle", "En attente"], acceptee: ["livree", "Acceptée"], refusee: ["annulee", "Refusée"] };
   const paye = l => l.payment_status === "paye";
   const admin = () => S.moi?.role === "admin";
+  /* L'administrateur ne mélange pas ses ventes avec celles des autres vendeurs. */
+  const miennes = () => S.lignes.filter(l => l.vendor_id === S.moi.id);
+  const autres = () => S.lignes.filter(l => l.vendor_id !== S.moi.id);
+  const vueAutres = () => admin() && S.vue === "autres";
+  const affichees = () => (vueAutres() ? autres() : miennes()).filter(x => S.filtre === "toutes" || x.status === S.filtre);
   let echecs = 0, bloqueJusque = 0;
 
   function connexion(zone) {
@@ -32,7 +37,7 @@
     S.onglet = menu.some(m => m[0] === onglet) ? onglet : "tableau";
     [S.categories, S.produits, S.lignes] = await Promise.all([DB.categories(), DB.mesProduits(S.moi), DB.lignes(S.moi)]);
     [S.vendeurs, S.demandes, S.signalements] = admin() ? await Promise.all([DB.vendeurs(), DB.demandes(), DB.signalements()]) : [[S.moi], [], []];
-    const pastilles = { commandes: S.lignes.filter(l => l.status === "nouvelle").length, demandes: S.demandes.filter(d => d.status === "en_attente").length, signalements: S.signalements.length };
+    const pastilles = { commandes: miennes().filter(l => l.status === "nouvelle").length, demandes: S.demandes.filter(d => d.status === "en_attente").length, signalements: S.signalements.length };
     poser(zone, html`<div class="espace">
       <aside><a class="logo-carte" href="#/"><img src="img/logo-horizontal.png" alt="${window.CONFIG.NOM}"></a>
         <p class="qui"><b>${S.moi.shop_name}</b><span>${admin() ? "Administrateur" : "Vendeur"}</span></p>
@@ -53,7 +58,7 @@
       <header><span class="etiquette ${l.status}">${NOMS[l.status]}</span>${suivi ? html`<span class="etiquette ${paye(l) ? "livree" : "nouvelle"}">${paye(l) ? "Payé" : "Non payé"}</span>` : ""}<b>${o.reference}</b><time>${new Date(o.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</time></header>
       <h3>${l.quantity} × ${l.product_name} <strong>${montant(l)}</strong></h3>
       <p><b>${o.customer_name}</b> · <a href="tel:${o.phone}">${o.phone}</a> · <a href="https://wa.me/${tel}" target="_blank" rel="noopener noreferrer">WhatsApp</a><br>${o.address}</p>
-      ${o.note ? html`<p class="note">« ${o.note} »</p>` : ""}${admin() ? html`<p class="aide">Vendeur : ${nomVendeur(l.vendor_id)}${mienne ? "" : " · seul ce vendeur peut la traiter"}</p>` : ""}
+      ${o.note ? html`<p class="note">« ${o.note} »</p>` : ""}${mienne ? "" : html`<p class="aide">Vendeur : ${nomVendeur(l.vendor_id)}</p>`}
       <div class="boutons">${mienne ? html`${suite.map(s => html`<button class="bouton ${["annulee", "refusee"].includes(s[0]) ? "clair" : ""}" data-action="statut" data-id="${l.id}" data-statut="${s[0]}">${s[1]}</button>`)}${suivi && !paye(l) ? html`<button class="bouton clair" data-action="paiement" data-id="${l.id}">Paiement reçu</button>` : ""}${l.status !== "nouvelle" ? html`<button class="bouton clair" data-action="corriger" data-id="${l.id}">Modifier</button>` : ""}` : ""}${admin() ? html`<button class="supprimer-historique" data-action="suppr-commande" data-id="${l.id}">Supprimer de l'historique</button>` : ""}</div></article>`;
   }
 
@@ -63,7 +68,7 @@
 
   function meilleures() {
     const t = new Map();
-    S.lignes.filter(l => l.status === "livree").forEach(l => t.set(l.product_name, (t.get(l.product_name) || 0) + l.quantity));
+    miennes().filter(l => l.status === "livree").forEach(l => t.set(l.product_name, (t.get(l.product_name) || 0) + l.quantity));
     const top = [...t].sort((a, b) => b[1] - a[1]).slice(0, 5);
     return top.length ? html`<div class="carte"><ol class="top">${top.map(x => html`<li>${x[0]} : <b>${x[1]}</b> vendu(s)</li>`)}</ol></div>` : vide("Les ventes livrées apparaîtront ici.");
   }
@@ -118,20 +123,22 @@
         <div class="boutons">${p ? html`${boutonModeration(p)}<button class="bouton danger" data-action="suppr-produit" data-id="${p.id}">Supprimer</button>` : ""}<button class="bouton clair" data-action="classer" data-id="${s.id}">Classer</button></div></article>`;
     })}</div>` : vide("Aucun signalement à traiter.")}`,
     tableau() {
-      const n = s => S.lignes.filter(l => l.status === s).length;
-      const ventes = S.lignes.filter(l => l.status === "livree").reduce((t, l) => t + l.unit_price * l.quantity, 0);
-      const bas = S.produits.filter(p => p.stock <= 3);
+      const mes = miennes(), produits = S.produits.filter(p => p.vendor_id === S.moi.id);
+      const n = s => mes.filter(l => l.status === s).length;
+      const ventes = mes.filter(l => l.status === "livree").reduce((t, l) => t + l.unit_price * l.quantity, 0);
+      const bas = produits.filter(p => p.stock <= 3);
       return html`<h1>Bonjour, ${S.moi.shop_name}</h1>
-        <div class="chiffres"><div class="fort"><span>Nouvelles commandes</span><b>${n("nouvelle")}</b></div><div><span>À livrer</span><b>${n("confirmee")}</b></div><div><span>Produits</span><b>${S.produits.length}</b></div><div><span>En rupture</span><b>${S.produits.filter(p => !p.stock).length}</b></div><div><span>Ventes livrées</span><b>${prix(ventes)}</b></div><div><span>Livré, non payé</span><b>${prix(S.lignes.filter(l => l.status === "livree" && !paye(l)).reduce((t, l) => t + l.unit_price * l.quantity, 0))}</b></div></div>
+        <div class="chiffres"><div class="fort"><span>Nouvelles commandes</span><b>${n("nouvelle")}</b></div><div><span>À livrer</span><b>${n("confirmee")}</b></div><div><span>Produits</span><b>${produits.length}</b></div><div><span>En rupture</span><b>${produits.filter(p => !p.stock).length}</b></div><div><span>Ventes livrées</span><b>${prix(ventes)}</b></div><div><span>Livré, non payé</span><b>${prix(mes.filter(l => l.status === "livree" && !paye(l)).reduce((t, l) => t + l.unit_price * l.quantity, 0))}</b></div></div>
         <h2>Meilleures ventes</h2>${meilleures()}
-        <h2>À traiter</h2>${n("nouvelle") ? html`<div class="liste">${S.lignes.filter(l => l.status === "nouvelle").slice(0, 4).map(commande)}</div>` : vide("Aucune nouvelle commande.")}
+        <h2>À traiter</h2>${n("nouvelle") ? html`<div class="liste">${mes.filter(l => l.status === "nouvelle").slice(0, 4).map(commande)}</div>` : vide("Aucune nouvelle commande.")}
         <h2>Stocks faibles</h2>${bas.length ? tableauProduits(bas) : vide("Tous vos stocks sont suffisants.")}`;
     },
     commandes() {
-      const l = S.lignes.filter(x => S.filtre === "toutes" || x.status === S.filtre);
+      const l = affichees(), ailleurs = vueAutres();
       return html`<div class="titre"><h1>Commandes</h1><div class="boutons"><button class="bouton clair" data-action="exporter">Exporter (Excel / CSV)</button><button class="bouton clair" data-action="actualiser">Actualiser</button></div></div>
+        ${admin() ? html`<div class="filtres vues">${[["miennes", "Mes commandes", miennes().length], ["autres", "Autres vendeurs", autres().length]].map(v => html`<button class="${S.vue === v[0] ? "actif" : ""}" aria-pressed="${S.vue === v[0] ? "true" : "false"}" data-action="vue" data-valeur="${v[0]}">${v[1]} (${v[2]})</button>`)}</div>` : ""}
         <div class="filtres">${[["toutes", "Toutes"], ...Object.entries(NOMS)].map(f => html`<button class="${S.filtre === f[0] ? "actif" : ""}" data-action="filtre" data-valeur="${f[0]}">${f[1]}</button>`)}</div>
-        <p class="aide">Le stock diminue quand vous confirmez une commande, et revient si vous l'annulez. La livraison et le paiement se suivent séparément.</p>
+        <p class="aide">${ailleurs ? "Rien à faire ici : chaque vendeur traite ses commandes. Cette liste sert à suivre l'activité ou à supprimer un essai." : "Le stock diminue quand vous confirmez une commande, et revient si vous l'annulez. La livraison et le paiement se suivent séparément."}</p>
         ${l.length ? html`<div class="liste">${l.map(commande)}</div>` : vide("Aucune commande dans cette liste.")}`;
     },
     produits: () => html`<div class="titre"><h1>Produits et stocks</h1><button class="bouton" data-action="produit">+ Ajouter un produit</button></div>
@@ -207,7 +214,7 @@
   const cellule = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
   function exporter() {
     if (window.APERCU) return dire("L'export fonctionne dans la version téléchargée", true);
-    const l = S.lignes.filter(x => S.filtre === "toutes" || x.status === S.filtre);
+    const l = affichees();
     if (!l.length) return dire("Aucune commande à exporter", true);
     const lignes = [["Référence", "Date", "Livraison", "Paiement", "Produit", "Quantité", "Prix unitaire", "Montant", "Client", "Téléphone", "Adresse", "Vendeur"],
       ...l.map(x => [x.orders.reference, new Date(x.orders.created_at).toLocaleString("fr-FR"), NOMS[x.status], paye(x) ? "Payé" : "Non payé", x.product_name, x.quantity, x.unit_price, x.unit_price * x.quantity,
@@ -231,7 +238,7 @@
     try {
       const connues = new Set(S.lignes.map(l => l.id));
       const l = await DB.lignes(S.moi);
-      if (libre() && l.some(x => !connues.has(x.id))) { await naviguer(true); dire("Nouvelle commande reçue"); }
+      if (libre() && l.some(x => x.vendor_id === S.moi.id && !connues.has(x.id))) { await naviguer(true); dire("Nouvelle commande reçue"); }
     } catch (e) { console.error(e); }
   }, 60000);
 
@@ -242,6 +249,7 @@
     deconnexion: async () => { await DB.deconnexion(); location.hash = "#/espace"; await naviguer(); },
     fermer: () => $("#fenetre").close(),
     actualiser: () => agir(Promise.resolve(), "Liste actualisée"),
+    vue: async el => { S.vue = el.dataset.valeur; await naviguer(true); },
     filtre: async el => { S.filtre = el.dataset.valeur; await naviguer(true); },
     statut: el => {
       const l = ligneDe(el), verbe = { confirmee: "Confirmer", refusee: "Refuser", livree: "Marquer comme livrée", annulee: "Annuler" }[el.dataset.statut];
