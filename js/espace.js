@@ -43,18 +43,23 @@
 
   const vide = t => html`<p class="vide">${t}</p>`;
   const nomVendeur = id => S.vendeurs.find(v => v.id === id)?.shop_name || "";
+  const montant = l => prix(l.unit_price * l.quantity);
   function commande(l) {
-    const o = l.orders || {};
+    const o = l.orders || {}, mienne = l.vendor_id === S.moi.id;
     const suite = ({ nouvelle: [["confirmee", "Confirmer"], ["refusee", "Refuser"]], confirmee: [["livree", "Marquer livrée"], ["annulee", "Annuler"]] }[l.status] || []).filter(s => !(s[0] === "annulee" && paye(l)));
     const suivi = ["confirmee", "livree"].includes(l.status);
     let tel = String(o.phone || "").replace(/\D/g, ""); if (tel.length === 9) tel = "221" + tel;
     return html`<article class="commande-carte">
       <header><span class="etiquette ${l.status}">${NOMS[l.status]}</span>${suivi ? html`<span class="etiquette ${paye(l) ? "livree" : "nouvelle"}">${paye(l) ? "Payé" : "Non payé"}</span>` : ""}<b>${o.reference}</b><time>${new Date(o.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</time></header>
-      <h3>${l.quantity} × ${l.product_name} <strong>${prix(l.unit_price * l.quantity)}</strong></h3>
+      <h3>${l.quantity} × ${l.product_name} <strong>${montant(l)}</strong></h3>
       <p><b>${o.customer_name}</b> · <a href="tel:${o.phone}">${o.phone}</a> · <a href="https://wa.me/${tel}" target="_blank" rel="noopener noreferrer">WhatsApp</a><br>${o.address}</p>
-      ${o.note ? html`<p class="note">« ${o.note} »</p>` : ""}${admin() ? html`<p class="aide">Vendeur : ${nomVendeur(l.vendor_id)}</p>` : ""}
-      <div class="boutons">${suite.map(s => html`<button class="bouton ${["annulee", "refusee"].includes(s[0]) ? "clair" : ""}" data-action="statut" data-id="${l.id}" data-statut="${s[0]}">${s[1]}</button>`)}${suivi ? html`<button class="bouton clair" data-action="paiement" data-id="${l.id}" data-paye="${paye(l) ? "0" : "1"}">${paye(l) ? "Annuler le paiement" : "Paiement reçu"}</button>` : ""}</div></article>`;
+      ${o.note ? html`<p class="note">« ${o.note} »</p>` : ""}${admin() ? html`<p class="aide">Vendeur : ${nomVendeur(l.vendor_id)}${mienne ? "" : " · seul ce vendeur peut la traiter"}</p>` : ""}
+      <div class="boutons">${mienne ? html`${suite.map(s => html`<button class="bouton ${["annulee", "refusee"].includes(s[0]) ? "clair" : ""}" data-action="statut" data-id="${l.id}" data-statut="${s[0]}">${s[1]}</button>`)}${suivi && !paye(l) ? html`<button class="bouton clair" data-action="paiement" data-id="${l.id}">Paiement reçu</button>` : ""}${l.status !== "nouvelle" ? html`<button class="bouton clair" data-action="corriger" data-id="${l.id}">Modifier</button>` : ""}` : ""}${admin() ? html`<button class="supprimer-historique" data-action="suppr-commande" data-id="${l.id}">Supprimer de l'historique</button>` : ""}</div></article>`;
   }
+
+  /* Retour en arrière autorisé depuis chaque état (mêmes règles que la base). */
+  const RETOURS = { confirmee: "nouvelle", livree: "confirmee", refusee: "nouvelle", annulee: "confirmee" };
+  const ligneDe = el => S.lignes.find(x => x.id === Number(el.dataset.id));
 
   function meilleures() {
     const t = new Map();
@@ -95,7 +100,8 @@
     <h3>${d.shop_name}</h3>
     <dl><dt>Nom</dt><dd>${d.full_name}</dd><dt>E-mail</dt><dd>${d.email}</dd><dt>Téléphone</dt><dd>${d.phone}</dd><dt>Ville</dt><dd>${d.city}</dd><dt>Catégorie</dt><dd>${d.category}</dd><dt>Produits</dt><dd>${d.products}</dd><dt>Vend aujourd'hui</dt><dd>${d.experience}</dd><dt>Livraison</dt><dd>${d.delivery}</dd>${d.refusal_reason ? html`<dt>Motif du refus</dt><dd>${d.refusal_reason}</dd>` : ""}</dl>
     ${d.status === "en_attente" ? html`${!DEMO && !d.admin_notified ? html`<p class="aide">L'e-mail d'alerte n'a pas pu être envoyé.</p>` : ""}<div class="boutons"><button class="bouton" data-action="accepter" data-id="${d.id}">Accepter</button><button class="bouton clair" data-action="refuser" data-id="${d.id}">Refuser</button></div>`
-      : !DEMO && !d.candidate_notified ? html`<p class="aide">Le candidat n'a pas reçu d'e-mail : contactez-le au ${d.phone}.</p>` : ""}</article>`;
+      : !DEMO && !d.candidate_notified ? html`<p class="aide">Le candidat n'a pas reçu d'e-mail : contactez-le au ${d.phone}.</p>` : ""}
+    <div class="boutons"><button class="supprimer-historique" data-action="suppr-demande" data-id="${d.id}">Supprimer de l'historique</button></div></article>`;
 
   const vues = {
     commissions,
@@ -238,11 +244,36 @@
     actualiser: () => agir(Promise.resolve(), "Liste actualisée"),
     filtre: async el => { S.filtre = el.dataset.valeur; await naviguer(true); },
     statut: el => {
-      if (el.dataset.statut === "annulee" && !confirm("Annuler cette commande ?")) return;
-      if (el.dataset.statut === "refusee" && !confirm("Refuser cette commande ?")) return;
-      return agir(DB.statut(Number(el.dataset.id), el.dataset.statut), "Commande mise à jour");
+      const l = ligneDe(el), verbe = { confirmee: "Confirmer", refusee: "Refuser", livree: "Marquer comme livrée", annulee: "Annuler" }[el.dataset.statut];
+      if (!confirm(verbe + " la commande " + l.orders.reference + " (" + l.product_name + ") ?")) return;
+      return agir(DB.statut(l.id, el.dataset.statut), "Commande mise à jour");
     },
-    paiement: el => agir(DB.paiement(Number(el.dataset.id), el.dataset.paye === "1"), "Paiement mis à jour"),
+    paiement: el => {
+      const l = ligneDe(el);
+      if (!confirm("Confirmer que vous avez reçu " + montant(l) + " pour la commande " + l.orders.reference + " (espèces, Wave, Orange Money…) ?")) return;
+      return agir(DB.paiement(l.id, true), "Paiement enregistré");
+    },
+    corriger: el => {
+      const l = ligneDe(el), choix = [l.status, RETOURS[l.status]];
+      fenetre("Modifier la commande", html`<p>${l.orders.reference} · ${l.quantity} × ${l.product_name}</p>
+        <form data-form="correction" data-id="${l.id}" class="formulaire">
+          <label>Livraison<select name="statut">${choix.map(c => html`<option value="${c}">${NOMS[c]}${c === l.status ? " (actuel)" : ""}</option>`)}</select></label>
+          <label>Paiement<select name="paye"><option value="0">Non payé</option><option value="1" ${paye(l) ? brut("selected") : ""}>Payé</option></select></label>
+          <p class="aide">Un paiement se note uniquement sur une commande confirmée ou livrée. Le stock est ajusté automatiquement.</p>
+          <button class="bouton grand">Enregistrer la modification</button></form>`);
+    },
+    "suppr-commande": el => {
+      const l = ligneDe(el), enStock = ["confirmee", "livree"].includes(l.status);
+      fenetre("Supprimer de l'historique", html`<p><b>${l.orders.reference}</b> · ${l.quantity} × ${l.product_name} · ${montant(l)}<br>${l.orders.customer_name} · ${NOMS[l.status]}</p>
+        <form data-form="suppression" data-id="${l.id}" class="formulaire">
+          ${enStock ? html`<label class="case"><input type="checkbox" name="stock" checked> Remettre la quantité en stock (pour un essai)</label>` : ""}
+          <p class="aide">Suppression définitive : l'article disparaît aussi des ventes, des commissions et de l'espace du vendeur${l.commission_paid_at ? ", alors que sa commission est déjà enregistrée comme reçue" : ""}.</p>
+          <button class="bouton danger grand">Supprimer définitivement</button></form>`);
+    },
+    "suppr-demande": el => {
+      const d = S.demandes.find(x => x.id === Number(el.dataset.id));
+      if (confirm("Supprimer définitivement la demande de « " + d.shop_name + " » ?" + (d.status === "acceptee" ? " Le compte vendeur reste en place." : ""))) return agir(DB.supprimerDemande(d.id), "Demande supprimée");
+    },
     accepter: async el => {
       if (!confirm("Accepter cette demande et créer le compte vendeur ?")) return;
       const d = S.demandes.find(x => x.id === Number(el.dataset.id));
@@ -285,6 +316,18 @@
   });
 
   Object.assign(formulaires, {
+    async correction(f) {
+      const l = ligneDe(f), statut = f.elements.statut.value, regle = f.elements.paye.value === "1";
+      if (statut === l.status && regle === paye(l)) throw new Error("Aucun changement à enregistrer");
+      const changements = [statut !== l.status && "livraison : " + NOMS[l.status] + " → " + NOMS[statut], regle !== paye(l) && "paiement : " + (regle ? "Payé" : "Non payé")].filter(Boolean);
+      if (!confirm("Confirmer la modification (" + changements.join(" ; ") + ") ?")) return;
+      await DB.corriger(l.id, statut, regle);
+      $("#fenetre").close(); await agir(Promise.resolve(), "Commande modifiée");
+    },
+    async suppression(f) {
+      await DB.supprimerLigne(Number(f.dataset.id), !!f.elements.stock?.checked);
+      $("#fenetre").close(); await agir(Promise.resolve(), "Commande supprimée");
+    },
     async connexion(f) {
       const attente = Math.ceil((bloqueJusque - Date.now()) / 1000);
       if (attente > 0) throw new Error("Trop d'essais. Patientez " + attente + " secondes.");

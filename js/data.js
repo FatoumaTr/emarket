@@ -106,6 +106,9 @@
       classer: async id => { ok(await sb.from("product_reports").update({ handled: true }).eq("id", id)); },
       moderer: async (id, bloquer, motif) => { ok(await sb.from("products").update(bloquer ? { blocked: true, blocked_reason: motif, published: false } : { blocked: false, blocked_reason: "" }).eq("id", id).select().single()); },
       paiement: async (id, paye) => { ok(await sb.rpc("set_item_payment", { p_item: id, p_paid: paye })); },
+      corriger: async (id, s, paye) => { ok(await sb.rpc("correct_item", { p_item: id, p_status: s, p_paid: paye })); },
+      supprimerLigne: async (id, stock) => { ok(await sb.rpc("admin_delete_item", { p_item: id, p_restock: stock })); },
+      supprimerDemande: async id => { ok(await sb.rpc("admin_delete_application", { p_id: id })); },
       payerCommissions: async ids => { ok(await sb.rpc("pay_commissions", { p_ids: ids })); },
       vendeurs: async () => ok(await sb.from("profiles").select("*").order("created_at")),
       ajouterVendeur: async v => { ok(await sb.rpc("admin_add_vendor", { p_email: v.email, p_shop: v.boutique, p_phone: v.tel })); },
@@ -153,6 +156,12 @@
     }
     const copie = x => JSON.parse(JSON.stringify(x));
     const moi = async () => db().profiles.find(p => p.id === session && p.active) || null;
+    function mienne(id) {
+      const l = db().order_items.find(x => x.id === id);
+      if (!l || l.vendor_id !== session) throw new Error("Action non autorisée");
+      return l;
+    }
+    async function administrateur() { if ((await moi())?.role !== "admin") throw new Error("Action non autorisée"); }
     const actifs = () => new Set(db().profiles.filter(p => p.active).map(p => p.id));
     return {
       moi,
@@ -207,7 +216,31 @@
       envoyerPhoto: blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); }),
       lignes: async m => copie(db().order_items.filter(l => m.role === "admin" || l.vendor_id === m.id)
         .map(l => Object.assign({}, l, { orders: db().orders.find(o => o.id === l.order_id) })).reverse()),
+      async corriger(id, s, paye) {
+        const l = mienne(id), p = db().products.find(x => x.id === l.product_id);
+        const retour = { confirmee: "nouvelle", livree: "confirmee", refusee: "nouvelle", annulee: "confirmee" };
+        if (s !== l.status && retour[l.status] !== s) throw new Error("Correction impossible");
+        if (paye && !["confirmee", "livree"].includes(s)) throw new Error("Un paiement ne peut être noté que sur une commande confirmée ou livrée");
+        if (l.status === "livree" && s !== "livree" && l.commission > 0) throw new Error("Une commission est liée à cette livraison : contactez la boutique");
+        if (l.status === "confirmee" && s === "nouvelle" && p) p.stock += l.quantity;
+        if (l.status === "annulee" && s === "confirmee") {
+          if (!p || p.stock < l.quantity) throw new Error("Stock insuffisant : mettez à jour le stock du produit");
+          p.stock -= l.quantity;
+        }
+        if (s !== "livree") delete l.delivered_at;
+        l.status = s; l.payment_status = paye ? "paye" : "non_paye"; sauver();
+      },
+      async supprimerLigne(id, stock) {
+        await administrateur();
+        const d = db(), l = d.order_items.find(x => x.id === id), p = d.products.find(x => x.id === l.product_id);
+        if (stock && p && ["confirmee", "livree"].includes(l.status)) p.stock += l.quantity;
+        d.order_items = d.order_items.filter(x => x.id !== id);
+        if (!d.order_items.some(x => x.order_id === l.order_id)) d.orders = d.orders.filter(o => o.id !== l.order_id);
+        sauver();
+      },
+      async supprimerDemande(id) { await administrateur(); db().demandes = db().demandes.filter(x => x.id !== id); sauver(); },
       async statut(id, s) {
+        mienne(id);
         const l = db().order_items.find(x => x.id === id), p = db().products.find(x => x.id === l.product_id);
         if (s === "confirmee") {
           if (!p || p.stock < l.quantity) throw new Error("Stock insuffisant : mettez à jour le stock du produit");
@@ -253,7 +286,7 @@
         Object.assign(db().products.find(p => p.id === id), bloquer ? { blocked: true, blocked_reason: motif, published: false } : { blocked: false, blocked_reason: "" }); sauver();
       },
       async paiement(id, paye) {
-        const l = db().order_items.find(x => x.id === id);
+        const l = mienne(id);
         if (!["confirmee", "livree"].includes(l.status)) throw new Error("Confirmez d'abord la commande");
         l.payment_status = paye ? "paye" : "non_paye"; sauver();
       },

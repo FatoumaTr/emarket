@@ -113,11 +113,6 @@
           ${vedettes.map((c, i) => html`<a class="flotte f${i + 1}" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt=""><span>${c.name}</span></a>`)}
         </div>
       </div></section>
-      <ul class="atouts largeur">
-        <li><b>Commande simple</b><span>Sans créer de compte</span></li>
-        <li><b>Paiement à la livraison</b><span>Vous payez à la réception</span></li>
-        <li><b>Vendeurs choisis</b><span>Ajoutés par la boutique</span></li>
-      </ul>
       <section class="largeur bloc" id="rayons"><h2>Nos rayons</h2>
         <div class="categories">${etat.categories.map(c => html`<a class="categorie apparait" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt="" loading="lazy"><span>${c.name}</span></a>`)}</div>
       </section>
