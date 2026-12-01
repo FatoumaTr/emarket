@@ -25,6 +25,7 @@
   const prix = n => Number(n).toLocaleString("fr-FR") + " F CFA";
   const photo = u => /^(img\/|https:\/\/|data:image\/(jpeg|png|webp);)/.test(u || "") ? u : "img/cat-autre.svg";
 
+  const numeroBoutique = String(C.WHATSAPP || "").replace(/[^0-9]/g, "");
   const etat = { categories: [], boutiques: {}, produits: [], panier: lirePanier() };
 
   function lirePanier() {
@@ -82,7 +83,7 @@
       <div class="largeur colonnes">
         <div><p class="logo-carte"><img src="img/logo-complet.png" alt="${C.NOM}"></p><p>${C.SLOGAN}.</p></div>
         <div><h3>Rayons</h3>${etat.categories.slice(0, 5).map(c => html`<a href="#/boutique?cat=${c.id}">${c.name}</a>`)}</div>
-        <div><h3>Contact</h3><p>${C.VILLE}</p>${/^\d{9,15}$/.test(C.WHATSAPP) ? html`<a href="https://wa.me/${C.WHATSAPP}" target="_blank" rel="noopener noreferrer">Écrire sur WhatsApp</a>` : ""}<a href="#/suivi">Suivre ma commande</a><a href="#/vendre">Devenir vendeur</a><a href="#/espace">Espace vendeur</a></div>
+        <div><h3>Contact</h3><p>${C.VILLE}</p>${/^\d{9,15}$/.test(numeroBoutique) ? html`<a href="https://wa.me/${numeroBoutique}" target="_blank" rel="noopener noreferrer">Écrire sur WhatsApp</a>` : ""}<a href="#/suivi">Suivre ma commande</a><a href="#/vendre">Devenir vendeur</a><a href="#/espace">Espace vendeur</a></div>
       </div>
       <p class="installer"><button class="bouton" data-action="installer">Télécharger l'application</button></p>
       <p class="droits">© ${new Date().getFullYear()} ${C.NOM}</p>`);
@@ -215,6 +216,7 @@
       <li>Vous vendez uniquement des produits autorisés, authentiques et dont l'état est clairement décrit.</li>
       <li>Vos photos, vos prix et vos stocks sont exacts et mis à jour par vous.</li>
       <li>Vous confirmez ou refusez chaque commande dans les 24 heures.</li>
+      <li>Un refus ou une annulation doit avoir un motif exact. Une fausse déclaration entraîne la désactivation du compte.</li>
       <li>Vous organisez la livraison avec la cliente et annoncez ses frais avant de livrer.</li>
       <li>Les coordonnées des clientes servent uniquement à traiter leurs commandes.</li>
       ${window.GRATUIT ? html`<li><b>Lancement : aucune commission jusqu'au ${window.GRATUIT.fin} inclus.</b> La règle ci-dessous s'applique aux articles livrés à partir du ${window.GRATUIT.debut}.</li>` : ""}

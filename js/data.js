@@ -87,7 +87,11 @@
         if (p.role !== "admin") q = q.eq("vendor_id", p.id);
         return ok(await q);
       },
-      statut: async (id, s) => { ok(await sb.rpc("set_item_status", { p_item: id, p_status: s })); },
+      statut: async (id, s, motif) => {
+        ok(await (motif ? sb.rpc("declarer_echec", { p_item: id, p_status: s, p_motif: motif }) : sb.rpc("set_item_status", { p_item: id, p_status: s })));
+      },
+      suivi: async () => ok(await sb.rpc("admin_suivi_vendeurs")),
+      historique: async () => ok(await sb.from("order_history").select("*").order("id", { ascending: false }).limit(100)),
       demanderVendeur: d => fonction({ ...d, action: "demander" }),
       demandes: async () => ok(await sb.from("vendor_applications").select("*").order("created_at", { ascending: false }).limit(300)),
       decider: (id, action, motif) => fonction({ action, id, motif }),
@@ -156,6 +160,11 @@
     }
     const copie = x => JSON.parse(JSON.stringify(x));
     const moi = async () => db().profiles.find(p => p.id === session && p.active) || null;
+    function noter(l, statut, paiement, motif, action = "changement") {
+      const d = db();
+      (d.historique = d.historique || []).unshift({ vendor_id: l.vendor_id, reference: d.orders.find(o => o.id === l.order_id)?.reference || "", product_name: l.product_name,
+        action, old_status: l.status, new_status: statut, old_payment: l.payment_status || "non_paye", new_payment: paiement, motif: motif || "", created_at: new Date().toISOString() });
+    }
     function mienne(id) {
       const l = db().order_items.find(x => x.id === id);
       if (!l || l.vendor_id !== session) throw new Error("Action non autorisée");
@@ -212,6 +221,11 @@
       async supprimerProduit(id) {
         if (db().order_items.some(l => l.product_id === id && (l.status === "nouvelle" || l.status === "confirmee")))
           throw new Error("Ce produit a une commande en cours : masquez-le au lieu de le supprimer");
+        if ((await moi())?.role !== "admin") {
+          if (db().products.find(p => p.id === id)?.blocked) throw new Error("Produit bloqué : seul l'administrateur peut le supprimer");
+          if ((db().signalements || []).some(x => x.product_id === id && !x.handled))
+            throw new Error("Ce produit a un signalement en attente : masquez-le en attendant son examen");
+        }
         db().products = db().products.filter(p => p.id !== id); sauver(); },
       envoyerPhoto: blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); }),
       lignes: async m => copie(db().order_items.filter(l => m.role === "admin" || l.vendor_id === m.id)
@@ -228,19 +242,33 @@
           p.stock -= l.quantity;
         }
         if (s !== "livree") delete l.delivered_at;
+        noter(l, s, paye ? "paye" : "non_paye", "");
+        if (s !== l.status) l.motif = "";
         l.status = s; l.payment_status = paye ? "paye" : "non_paye"; sauver();
       },
       async supprimerLigne(id, stock) {
         await administrateur();
         const d = db(), l = d.order_items.find(x => x.id === id), p = d.products.find(x => x.id === l.product_id);
         if (stock && p && ["confirmee", "livree"].includes(l.status)) p.stock += l.quantity;
+        noter(l, "", "", l.motif, "suppression");
         d.order_items = d.order_items.filter(x => x.id !== id);
         if (!d.order_items.some(x => x.order_id === l.order_id)) d.orders = d.orders.filter(o => o.id !== l.order_id);
         sauver();
       },
       async supprimerDemande(id) { await administrateur(); db().demandes = db().demandes.filter(x => x.id !== id); sauver(); },
-      async statut(id, s) {
+      async suivi() {
+        await administrateur();
+        const d = db(), hier = Date.now() - 864e5;
+        return d.profiles.filter(p => p.role === "vendor").map(p => {
+          const l = d.order_items.filter(x => x.vendor_id === p.id), n = s => l.filter(x => x.status === s).length;
+          return { vendor_id: p.id, shop_name: p.shop_name, active: p.active, total: l.length, livrees: n("livree"), refusees: n("refusee"), annulees: n("annulee"),
+            en_retard: l.filter(x => x.status === "nouvelle" && new Date(d.orders.find(o => o.id === x.order_id).created_at) < hier).length };
+        });
+      },
+      async historique() { await administrateur(); return copie((db().historique || []).slice(0, 100)); },
+      async statut(id, s, motif) {
         mienne(id);
+        if (["refusee", "annulee"].includes(s) && String(motif || "").trim().length < 5) throw new Error("Indiquez le motif du refus ou de l'annulation");
         const l = db().order_items.find(x => x.id === id), p = db().products.find(x => x.id === l.product_id);
         if (s === "confirmee") {
           if (!p || p.stock < l.quantity) throw new Error("Stock insuffisant : mettez à jour le stock du produit");
@@ -249,7 +277,8 @@
           if (l.payment_status === "paye") throw new Error("Article marqué payé : annulez d'abord le paiement");
           if (p) p.stock += l.quantity;
         }
-        l.status = s;
+        noter(l, s, l.payment_status || "non_paye", motif);
+        l.status = s; l.motif = ["refusee", "annulee"].includes(s) ? motif.trim() : "";
         if (s === "livree") {
           l.delivered_at = new Date().toISOString();
           l.commission = !window.GRATUIT && db().profiles.find(x => x.id === l.vendor_id).role === "vendor" ? Math.round(l.unit_price * l.quantity * C.COMMISSION / 100) : 0;
@@ -259,6 +288,8 @@
       async demanderVendeur(v) {
         if (v["bot-field"]) return;
         const d = db(), email = v.email.trim().toLowerCase();
+        const recentes = d.demandes.filter(x => x.phone === v.telephone && Date.now() - new Date(x.created_at) < 18e5);
+        if (recentes.length >= 3) throw new Error("Vous avez fait 3 demandes. Veuillez patienter 30 minutes avant de réessayer.");
         if (d.demandes.some(x => x.email === email && x.status === "en_attente")) return;
         d.demandes.unshift({ id: ++d.seq, full_name: v.nom, email, phone: v.telephone, city: v.ville, shop_name: v.boutique, category: v.categorie,
           products: v.produits, experience: v.experience, delivery: v.livraison, status: "en_attente", refusal_reason: "", created_at: new Date().toISOString() });
@@ -288,6 +319,7 @@
       async paiement(id, paye) {
         const l = mienne(id);
         if (!["confirmee", "livree"].includes(l.status)) throw new Error("Confirmez d'abord la commande");
+        noter(l, l.status, paye ? "paye" : "non_paye", l.motif);
         l.payment_status = paye ? "paye" : "non_paye"; sauver();
       },
       async payerCommissions(ids) { db().order_items.filter(l => ids.includes(l.id) && !l.commission_paid_at).forEach(l => { l.commission_paid_at = new Date().toISOString(); }); sauver(); },

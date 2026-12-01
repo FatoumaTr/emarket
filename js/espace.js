@@ -3,8 +3,12 @@
 (function () {
   "use strict";
   const { $, html, brut, poser, prix, photo, dire, actions, formulaires, naviguer } = window.UI;
-  const S = { moi: null, produits: [], lignes: [], categories: [], vendeurs: [], filtre: "toutes", onglet: "", demandes: [], signalements: [], vue: "miennes" };
+  const S = { moi: null, produits: [], lignes: [], categories: [], vendeurs: [], filtre: "toutes", onglet: "", demandes: [], signalements: [], vue: "miennes", suivi: [], historique: [] };
   const NOMS = { nouvelle: "Nouvelle", confirmee: "Confirmée", refusee: "Refusée", livree: "Livrée", annulee: "Annulée" };
+  const MOTIFS = {
+    refusee: ["Produit plus disponible", "Livraison impossible à cette adresse", "Client injoignable", "Commande fausse ou en double"],
+    annulee: ["Client injoignable à la livraison", "Le client a annulé", "Article refusé à la livraison", "Produit plus disponible"]
+  };
   const ETATS = { en_attente: ["nouvelle", "En attente"], acceptee: ["livree", "Acceptée"], refusee: ["annulee", "Refusée"] };
   const paye = l => l.payment_status === "paye";
   const admin = () => S.moi?.role === "admin";
@@ -33,10 +37,11 @@
     document.title = "Espace vendeur";
     if (!S.moi) return connexion(zone);
     const menu = [["tableau", "Tableau de bord"], ["commandes", "Commandes"], ["produits", "Produits et stocks"], ["commissions", "Commissions"],
-      ...(admin() ? [["demandes", "Demandes"], ["vendeurs", "Vendeurs"], ["signalements", "Signalements"], ["categories", "Catégories"]] : []), ["compte", "Mon compte"]];
+      ...(admin() ? [["demandes", "Demandes"], ["vendeurs", "Vendeurs"], ["suivi", "Suivi vendeurs"], ["signalements", "Signalements"], ["categories", "Catégories"]] : []), ["compte", "Mon compte"]];
     S.onglet = menu.some(m => m[0] === onglet) ? onglet : "tableau";
     [S.categories, S.produits, S.lignes] = await Promise.all([DB.categories(), DB.mesProduits(S.moi), DB.lignes(S.moi)]);
     [S.vendeurs, S.demandes, S.signalements] = admin() ? await Promise.all([DB.vendeurs(), DB.demandes(), DB.signalements()]) : [[S.moi], [], []];
+    if (S.onglet === "suivi") [S.suivi, S.historique] = await Promise.all([DB.suivi(), DB.historique()]);
     const pastilles = { commandes: miennes().filter(l => l.status === "nouvelle").length, demandes: S.demandes.filter(d => d.status === "en_attente").length, signalements: S.signalements.length };
     poser(zone, html`<div class="espace">
       <aside><a class="logo-carte" href="#/"><img src="img/logo-horizontal.png" alt="${window.CONFIG.NOM}"></a>
@@ -58,7 +63,7 @@
       <header><span class="etiquette ${l.status}">${NOMS[l.status]}</span>${suivi ? html`<span class="etiquette ${paye(l) ? "livree" : "nouvelle"}">${paye(l) ? "Payé" : "Non payé"}</span>` : ""}<b>${o.reference}</b><time>${new Date(o.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</time></header>
       <h3>${l.quantity} × ${l.product_name} <strong>${montant(l)}</strong></h3>
       <p><b>${o.customer_name}</b> · <a href="tel:${o.phone}">${o.phone}</a> · <a href="https://wa.me/${tel}" target="_blank" rel="noopener noreferrer">WhatsApp</a><br>${o.address}</p>
-      ${o.note ? html`<p class="note">« ${o.note} »</p>` : ""}${mienne ? "" : html`<p class="aide">Vendeur : ${nomVendeur(l.vendor_id)}</p>`}
+      ${o.note ? html`<p class="note">« ${o.note} »</p>` : ""}${["refusee", "annulee"].includes(l.status) && l.motif ? html`<p class="motif">Motif : ${l.motif}</p>` : ""}${mienne ? "" : html`<p class="aide">Vendeur : ${nomVendeur(l.vendor_id)}</p>`}
       <div class="boutons">${mienne ? html`${suite.map(s => html`<button class="bouton ${["annulee", "refusee"].includes(s[0]) ? "clair" : ""}" data-action="statut" data-id="${l.id}" data-statut="${s[0]}">${s[1]}</button>`)}${suivi && !paye(l) ? html`<button class="bouton clair" data-action="paiement" data-id="${l.id}">Paiement reçu</button>` : ""}${l.status !== "nouvelle" ? html`<button class="bouton clair" data-action="corriger" data-id="${l.id}">Modifier</button>` : ""}` : ""}${admin() ? html`<button class="supprimer-historique" data-action="suppr-commande" data-id="${l.id}">Supprimer de l'historique</button>` : ""}</div></article>`;
   }
 
@@ -152,6 +157,19 @@
       <div class="tableau"><table><thead><tr><th>Boutique</th><th>Contact</th><th>État</th><th>Action</th></tr></thead><tbody>
         ${S.vendeurs.map(v => html`<tr><td><b>${v.shop_name}</b></td><td>${v.email}<br>${v.phone}</td><td><span class="etiquette ${v.active ? "livree" : "annulee"}">${v.active ? "Actif" : "Désactivé"}</span></td>
           <td>${v.role === "admin" ? "Administrateur" : html`<button class="bouton clair" data-action="activer" data-id="${v.id}" data-actif="${v.active ? "0" : "1"}">${v.active ? "Désactiver" : "Réactiver"}</button> ${v.active ? html`<button class="bouton clair" data-action="relancer" data-id="${v.id}">Envoyer un lien d'accès</button>` : ""}`}</td></tr>`)}</tbody></table></div>`,
+    suivi() {
+      const echecs = autres().filter(l => ["refusee", "annulee"].includes(l.status));
+      const suspect = v => v.refusees + v.annulees >= 3 && (v.refusees + v.annulees) / v.total >= 0.3;
+      const date = d => new Date(d).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+      const etat = (s, p) => NOMS[s] + (p === "paye" ? ", payé" : "");
+      return html`<div class="titre"><h1>Suivi des vendeurs</h1></div>
+        <p class="aide">« À vérifier » signale au moins 3 refus ou annulations représentant 30 % des articles ou plus. Ce n'est pas une preuve : appelez les clients avant de décider.</p>
+        ${S.suivi.length ? html`<div class="tableau"><table><thead><tr><th>Boutique</th><th>Articles commandés</th><th>Livrés</th><th>Refusés</th><th>Annulés</th><th>En attente depuis plus de 24 h</th><th>Avis</th></tr></thead><tbody>
+          ${S.suivi.map(v => html`<tr><td><b>${v.shop_name}</b>${v.active ? "" : " (désactivé)"}</td><td>${v.total}</td><td>${v.livrees}</td><td>${v.refusees}</td><td>${v.annulees}</td><td>${v.en_retard}</td><td>${suspect(v) ? html`<span class="etiquette annulee">À vérifier</span>` : v.en_retard ? html`<span class="etiquette nouvelle">En retard</span>` : "Rien à signaler"}</td></tr>`)}</tbody></table></div>` : vide("Aucun vendeur pour le moment.")}
+        <h2>Refus et annulations</h2>${echecs.length ? html`<div class="liste">${echecs.slice(0, 30).map(commande)}</div>` : vide("Aucun refus ni annulation chez les autres vendeurs.")}
+        <h2>Historique des changements</h2>${S.historique.length ? html`<div class="tableau"><table><thead><tr><th>Date</th><th>Vendeur</th><th>Commande</th><th>Changement</th><th>Motif</th></tr></thead><tbody>
+          ${S.historique.map(h => html`<tr><td>${date(h.created_at)}</td><td>${nomVendeur(h.vendor_id)}</td><td>${h.reference}<br>${h.product_name}</td><td>${h.action === "suppression" ? "Supprimée (était : " + etat(h.old_status, h.old_payment) + ")" : etat(h.old_status, h.old_payment) + " → " + etat(h.new_status, h.new_payment)}</td><td>${h.motif}</td></tr>`)}</tbody></table></div>` : vide("Les changements de commandes apparaîtront ici.")}`;
+    },
     categories: () => html`<div class="titre"><h1>Catégories</h1><button class="bouton" data-action="categorie">+ Nouvelle catégorie</button></div>
       <div class="tableau"><table><tbody>${S.categories.map(c => html`<tr><td><img src="${photo(c.image)}" alt=""></td><td><b>${c.name}</b></td><td>Position ${c.position}</td><td><button class="bouton clair" data-action="categorie" data-id="${c.id}">Modifier</button> <button class="bouton danger" data-action="suppr-categorie" data-id="${c.id}">Supprimer</button></td></tr>`)}</tbody></table></div>`,
     compte: () => html`<h1>Mon compte</h1><div class="carte"><p><b>${S.moi.shop_name}</b><br>${S.moi.email}</p>
@@ -216,9 +234,9 @@
     if (window.APERCU) return dire("L'export fonctionne dans la version téléchargée", true);
     const l = affichees();
     if (!l.length) return dire("Aucune commande à exporter", true);
-    const lignes = [["Référence", "Date", "Livraison", "Paiement", "Produit", "Quantité", "Prix unitaire", "Montant", "Client", "Téléphone", "Adresse", "Vendeur"],
+    const lignes = [["Référence", "Date", "Livraison", "Paiement", "Produit", "Quantité", "Prix unitaire", "Montant", "Client", "Téléphone", "Adresse", "Vendeur", "Motif"],
       ...l.map(x => [x.orders.reference, new Date(x.orders.created_at).toLocaleString("fr-FR"), NOMS[x.status], paye(x) ? "Payé" : "Non payé", x.product_name, x.quantity, x.unit_price, x.unit_price * x.quantity,
-        x.orders.customer_name, x.orders.phone, x.orders.address, nomVendeur(x.vendor_id)])];
+        x.orders.customer_name, x.orders.phone, x.orders.address, nomVendeur(x.vendor_id), x.motif || ""])];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff" + lignes.map(r => r.map(cellule).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
     a.download = "commandes-" + new Date().toISOString().slice(0, 10) + ".csv";
@@ -253,6 +271,13 @@
     filtre: async el => { S.filtre = el.dataset.valeur; await naviguer(true); },
     statut: el => {
       const l = ligneDe(el), verbe = { confirmee: "Confirmer", refusee: "Refuser", livree: "Marquer comme livrée", annulee: "Annuler" }[el.dataset.statut];
+      const s = el.dataset.statut;
+      if (MOTIFS[s]) return fenetre(verbe + " la commande", html`<p>${l.orders.reference} · ${l.quantity} × ${l.product_name}</p>
+        <form data-form="echec" data-id="${l.id}" data-statut="${s}" class="formulaire">
+          <label>Motif (obligatoire)<select name="motif" required><option value="">Choisissez un motif</option>${[...MOTIFS[s], "Autre"].map(m => html`<option>${m}</option>`)}</select></label>
+          <label>Précision (obligatoire pour « Autre »)<textarea name="precision" maxlength="200" rows="3"></textarea></label>
+          <p class="aide">Le motif est enregistré et visible par la boutique. Une fausse déclaration entraîne la désactivation du compte.</p>
+          <button class="bouton grand">${s === "refusee" ? "Confirmer le refus" : "Confirmer l'annulation"}</button></form>`);
       if (!confirm(verbe + " la commande " + l.orders.reference + " (" + l.product_name + ") ?")) return;
       return agir(DB.statut(l.id, el.dataset.statut), "Commande mise à jour");
     },
@@ -331,6 +356,13 @@
       if (!confirm("Confirmer la modification (" + changements.join(" ; ") + ") ?")) return;
       await DB.corriger(l.id, statut, regle);
       $("#fenetre").close(); await agir(Promise.resolve(), "Commande modifiée");
+    },
+    async echec(f) {
+      const motif = f.elements.motif.value, precision = f.elements.precision.value.trim();
+      if (!motif) throw new Error("Choisissez un motif");
+      if (motif === "Autre" && precision.length < 5) throw new Error("Précisez le motif (5 caractères minimum)");
+      await DB.statut(Number(f.dataset.id), f.dataset.statut, motif === "Autre" ? precision : motif + (precision ? " : " + precision : ""));
+      $("#fenetre").close(); await agir(Promise.resolve(), "Commande mise à jour");
     },
     async suppression(f) {
       await DB.supprimerLigne(Number(f.dataset.id), !!f.elements.stock?.checked);
