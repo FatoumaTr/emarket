@@ -108,7 +108,7 @@
   const fiche = d => html`<article class="commande-carte">
     <header><span class="etiquette ${ETATS[d.status][0]}">${ETATS[d.status][1]}</span><time>${new Date(d.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</time></header>
     <h3>${d.shop_name}</h3>
-    <dl><dt>Nom</dt><dd>${d.full_name}</dd><dt>E-mail</dt><dd>${d.email}</dd><dt>Téléphone</dt><dd>${d.phone}</dd><dt>Ville</dt><dd>${d.city}</dd><dt>Catégorie</dt><dd>${d.category}</dd><dt>Produits</dt><dd>${d.products}</dd><dt>Vend aujourd'hui</dt><dd>${d.experience}</dd><dt>Livraison</dt><dd>${d.delivery}</dd>${d.refusal_reason ? html`<dt>Motif du refus</dt><dd>${d.refusal_reason}</dd>` : ""}</dl>
+    <dl><dt>Nom</dt><dd>${d.full_name}</dd><dt>E-mail</dt><dd>${d.email}</dd><dt>Téléphone</dt><dd>${d.phone}</dd><dt>Ville</dt><dd>${d.city}</dd><dt>Catégories</dt><dd>${d.category}</dd><dt>Produits</dt><dd>${d.products}</dd><dt>Vend aujourd'hui</dt><dd>${d.experience}</dd><dt>Livraison</dt><dd>${d.delivery}</dd>${d.refusal_reason ? html`<dt>Motif du refus</dt><dd>${d.refusal_reason}</dd>` : ""}</dl>
     ${d.status === "en_attente" ? html`${!DEMO && !d.admin_notified ? html`<p class="aide">L'e-mail d'alerte n'a pas pu être envoyé.</p>` : ""}<div class="boutons"><button class="bouton" data-action="accepter" data-id="${d.id}">Accepter</button><button class="bouton clair" data-action="refuser" data-id="${d.id}">Refuser</button></div>`
       : !DEMO && !d.candidate_notified ? html`<p class="aide">Le candidat n'a pas reçu d'e-mail : contactez-le au ${d.phone}.</p>` : ""}
     <div class="boutons"><button class="supprimer-historique" data-action="suppr-demande" data-id="${d.id}">Supprimer de l'historique</button></div></article>`;

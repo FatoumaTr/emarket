@@ -87,7 +87,7 @@ export async function traiter(req: Request, { db, env, envoyer = fetch }: Deps):
         const texte = [
           "Nouvelle demande vendeur sur EMarket", "",
           `Nom : ${ligne(d.nom, 80)}`, `E-mail : ${ligne(d.email, 120)}`, `Téléphone : ${ligne(d.telephone, 20)}`, `Ville : ${ligne(d.ville, 80)}`,
-          `Boutique : ${ligne(d.boutique, 60)}`, `Catégorie : ${ligne(d.categorie, 40)}`, `Produits : ${ligne(d.produits, 800)}`,
+          `Boutique : ${ligne(d.boutique, 60)}`, `Catégories : ${ligne(d.categorie, 500)}`, `Produits : ${ligne(d.produits, 800)}`,
           `Vend aujourd'hui : ${ligne(d.experience, 60)}`, `Livraison : ${ligne(d.livraison, 200)}`, "Règles acceptées : oui", "",
           site ? `Accepter ou refuser : ${site}/#/espace/demandes` : "Ouvrez votre espace administrateur, rubrique Demandes.",
         ].join("\n");

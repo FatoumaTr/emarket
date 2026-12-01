@@ -229,7 +229,8 @@
       <div class="deux"><label>Prénom et nom<input name="nom" required maxlength="80" autocomplete="name"></label><label>Adresse e-mail<input type="email" name="email" required maxlength="120" autocomplete="email"></label></div>
       <div class="deux"><label>Téléphone / WhatsApp<input type="tel" name="telephone" required minlength="9" maxlength="20" autocomplete="tel"></label><label>Quartier et ville<input name="ville" required maxlength="80"></label></div>
       <label>Nom de votre boutique<input name="boutique" required minlength="2" maxlength="60"></label>
-      <label>Catégorie principale<select name="categorie" required><option value="">Choisir</option>${etat.categories.map(c => html`<option>${c.name}</option>`)}</select></label>
+      <fieldset class="choix-categories"><legend>Vos catégories (plusieurs choix possibles)</legend>
+        ${etat.categories.map(c => html`<label class="case"><input type="checkbox" name="categorie" value="${c.name}"> ${c.name}</label>`)}</fieldset>
       <label>Quels produits voulez-vous vendre ?<textarea name="produits" required minlength="10" maxlength="800" rows="3"></textarea></label>
       <label>Où vendez-vous aujourd'hui ?<select name="experience" required><option value="">Choisir</option><option>Statut WhatsApp</option><option>Réseaux sociaux</option><option>Boutique ou marché</option><option>Je débute</option></select></label>
       <label>Comment livrez-vous ?<input name="livraison" required maxlength="200" placeholder="Moi-même, livreur, retrait sur place…"></label>
@@ -349,7 +350,9 @@
         : html`<p class="vide">Aucune commande trouvée. Vérifiez la référence et le numéro.</p>`);
     },
     async candidature(f) {
-      await DB.demanderVendeur(Object.fromEntries(new FormData(f)));
+      const reponses = new FormData(f), categories = reponses.getAll("categorie");
+      if (!categories.length) throw new Error("Cochez au moins une catégorie");
+      await DB.demanderVendeur({ ...Object.fromEntries(reponses), categorie: categories.join(", ") });
       poser($("#contenu"), html`<div class="largeur vide merci"><span class="coche">✓</span><h1>Demande envoyée</h1><p>La boutique vous répondra après lecture de vos réponses. Surveillez votre e-mail, y compris les spams.</p>${DEMO ? html`<p class="aide">Démonstration : la demande est visible dans l'espace administrateur, aucun e-mail n'est envoyé.</p>` : ""}<a class="bouton" href="#/">Retour à l'accueil</a></div>`);
       window.scrollTo(0, 0);
     },
