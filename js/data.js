@@ -18,11 +18,12 @@
     if (!Number.isInteger(p.price) || p.price < 1 || p.price > 1e8) pb.push("Prix invalide");
     if (!Number.isInteger(p.stock) || p.stock < 0 || p.stock > 100000) pb.push("Stock invalide (0 à 100 000)");
     if ((p.description || "").length > 1000) pb.push("Description trop longue");
+    if ((p.images || []).length > 4) pb.push("5 photos au maximum par produit");
     if (!p.published) return pb; // un brouillon masqué peut être complété plus tard
     if ((p.name || "").trim().length < 3) pb.push("Nom de 3 caractères minimum");
     if ((p.description || "").trim().length < 20) pb.push("Description de 20 caractères minimum");
     if (p.price < 50) pb.push("Prix de 50 F CFA minimum");
-    if (p.old_price && p.old_price <= p.price) pb.push("L'ancien prix doit être supérieur au prix actuel");
+    if (p.old_price && p.old_price <= p.price) pb.push("Le prix en promotion doit être inférieur au prix normal");
     if (!aUnePhoto) pb.push("Ajoutez une photo du produit");
     return pb;
   }

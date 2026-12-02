@@ -129,7 +129,7 @@
       <section class="largeur bloc" id="rayons"><h2>Nos rayons</h2>
         <div class="categories">${etat.categories.map(c => html`<a class="categorie apparait" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt="" loading="lazy"><span>${c.name}</span></a>`)}</div>
       </section>
-      ${promos.length ? html`<section class="largeur bloc"><div class="titre"><h2>Les bonnes affaires</h2><a href="#/boutique?tri=promo">Tout voir</a></div>${grille(promos)}</section>` : ""}
+      ${promos.length ? html`<section class="largeur bloc"><div class="titre"><h2>Articles en promotion</h2><a href="#/boutique?tri=promo">Tout voir</a></div>${grille(promos)}</section>` : ""}
       <section class="largeur bloc"><div class="titre"><h2>Nouveautés</h2><a href="#/boutique">Tout voir</a></div>${grille(etat.produits.slice(0, 8))}</section>
       <section class="largeur appel apparait"><div><h2>Comment ça marche ?</h2></div>
         <ol><li><b>Choisissez</b> vos articles et ajoutez-les au panier.</li><li><b>Indiquez</b> votre nom, votre numéro et votre adresse.</li><li><b>Recevez</b> l'appel du vendeur, puis votre colis.</li></ol></section>`;
@@ -150,7 +150,7 @@
         ${etat.categories.map(c => html`<a href="${lien(c.id, tri)}" class="${cat === c.id ? "actif" : ""}">${c.name}</a>`)}
       </aside>
       <section>
-        <div class="titre"><div><h1>${mot ? "Résultats pour « " + mot + " »" : nom || "Tous les produits"}</h1><p>${l.length} article(s)</p></div>
+        <div class="titre"><div><h1>${mot ? "Résultats pour « " + mot + " »" : nom || (tri === "promo" ? "Articles en promotion" : "Tous les produits")}</h1><p>${l.length} article(s)</p></div>
           <label>Trier <select data-change="tri" data-cat="${cat || ""}">
             ${[["recent", "Nouveautés"], ["moins", "Prix croissant"], ["plus", "Prix décroissant"], ["promo", "En promotion"]].map(o => html`<option value="${o[0]}" ${tri === o[0] ? brut("selected") : ""}>${o[1]}</option>`)}
           </select></label></div>
@@ -163,12 +163,14 @@
     if (!p) return html`<div class="largeur vide"><h1>Produit introuvable</h1><a class="bouton" href="#/boutique">Retour à la boutique</a></div>`;
     const cat = etat.categories.find(c => c.id === p.category_id);
     const proches = etat.produits.filter(x => x.category_id === p.category_id && x.id !== p.id).slice(0, 4);
+    const vues = [p.image, ...(p.images || [])].filter((u, i, t) => u && t.indexOf(u) === i);
     return html`<div class="largeur">
       <p class="fil"><a href="#/">Accueil</a> / <a href="#/boutique?cat=${p.category_id}">${cat?.name}</a></p>
       <div class="fiche">
-        <img src="${photo(p.image)}" alt="${p.name}">
+        <div class="galerie"><img class="grande" src="${photo(vues[0])}" alt="${p.name}">
+          ${vues.length > 1 ? html`<div class="miniatures">${vues.map((u, i) => html`<button type="button" class="${i ? "" : "actif"}" data-action="voir-photo" data-src="${photo(u)}" aria-label="Voir la photo ${i + 1}"><img src="${photo(u)}" alt=""></button>`)}</div>` : ""}</div>
         <div><p class="vendeur">Vendu par ${etat.boutiques[p.vendor_id]}</p><h1>${p.name}</h1>
-          <p class="prix gros"><strong>${prix(p.price)}</strong>${p.old_price > p.price ? html`<s>${prix(p.old_price)}</s>` : ""}</p>
+          <p class="prix gros"><strong>${prix(p.price)}</strong>${p.old_price > p.price ? html`<s>${prix(p.old_price)}</s><em class="promo-pastille">−${Math.round((1 - p.price / p.old_price) * 100)} %</em>` : ""}</p>
           <p class="stock ${p.stock > 5 ? "ok" : p.stock ? "bas" : "non"}">${p.stock > 5 ? "En stock" : p.stock ? "Plus que " + p.stock + " en stock" : "Rupture de stock"}</p>
           <p class="description">${p.description}</p>
           ${p.stock > 0 ? html`<button class="bouton grand" data-action="ajouter" data-id="${p.id}">Ajouter au panier</button>` : ""}
@@ -316,6 +318,12 @@
 
   const actions = {
     ajouter: el => { if (changer(Number(el.dataset.id), 1)) { dire("Ajouté au panier"); tiroir(true); } },
+    "voir-photo": el => {
+      if (!/^(img\/|https:\/\/|data:image\/(jpeg|png|webp);)/.test(el.dataset.src || "")) return;
+      const g = el.closest(".galerie");
+      g.querySelector(".grande").src = el.dataset.src;
+      g.querySelectorAll("button").forEach(b => b.classList.toggle("actif", b === el));
+    },
     "ouvrir-panier": () => tiroir(true),
     "fermer-panier": () => tiroir(false),
     plus: el => majPanier(el, 1), moins: el => majPanier(el, -1), retirer: el => majPanier(el, -99),

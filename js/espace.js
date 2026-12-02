@@ -243,6 +243,18 @@
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
+  /* Promotion : un seul champ « prix en promotion », avec l'aperçu de ce que verront les clients. */
+  function majPromo(f) {
+    if (!f?.elements.promo) return;
+    const e = f.elements, promo = e.promo.checked, n = Number(e.normal.value), r = Number(e.price.value);
+    const F = x => x.toLocaleString("fr-FR") + " F CFA";
+    f.querySelector(".promo-champ").hidden = !promo;
+    f.querySelector(".apercu-promo").textContent = !promo || !(n > 0) || !(r > 0) ? ""
+      : r < n ? `Vos clients verront : ${F(n)} barré, puis ${F(r)} (−${Math.round((1 - r / n) * 100)} %)`
+      : "Le prix en promotion doit être plus bas que le prix normal";
+  }
+  document.addEventListener("input", e => majPromo(e.target.closest('[data-form="produit"]')));
+
   document.addEventListener("input", e => {
     if (!["cherche-produit", "etat-produit"].includes(e.target.id)) return;
     const mot = $("#cherche-produit").value.trim().toLowerCase(), etat = $("#etat-produit").value;
@@ -328,12 +340,18 @@
         ${p.blocked ? html`<p class="corrections">Produit bloqué : ${p.blocked_reason}</p>` : ""}
         <label>Nom du produit<input name="name" required minlength="2" maxlength="80" value="${p.name || ""}"></label>
         <label>Catégorie<select name="category_id" required>${S.categories.map(c => html`<option value="${c.id}" ${c.id === p.category_id ? brut("selected") : ""}>${c.name}</option>`)}</select></label>
-        <div class="deux"><label>Prix (F CFA)<input type="number" name="price" required min="1" max="100000000" value="${p.price || ""}"></label><label>Ancien prix (si promotion)<input type="number" name="old_price" min="1" max="100000000" value="${p.old_price || ""}"></label></div>
+        <label>Prix normal (F CFA)<input type="number" name="normal" required min="1" max="100000000" value="${(p.old_price > p.price ? p.old_price : p.price) || ""}"></label>
+        <label class="case"><input type="checkbox" name="promo" ${p.old_price > p.price ? brut("checked") : ""}> Mettre ce produit en promotion</label>
+        <div class="promo-champ" ${p.old_price > p.price ? "" : "hidden"}><label>Prix en promotion (F CFA)<input type="number" name="price" min="1" max="100000000" value="${p.old_price > p.price ? p.price : ""}"></label><p class="apercu-promo" aria-live="polite"></p></div>
         <label>Quantité en stock<input type="number" name="stock" required min="0" max="100000" value="${p.stock ?? 1}"></label>
         <label>Description<textarea name="description" maxlength="1000" rows="4">${p.description || ""}</textarea></label>
-        <label>Photo du produit<input type="file" name="fichier" accept="image/jpeg,image/png,image/webp"></label>
+        <fieldset class="photos-produit"><legend>Photos du produit (5 au maximum)</legend>
+          ${[p.image, ...(p.images || [])].filter(Boolean).map((u, i) => html`<div class="photo-ligne"><img src="${photo(u)}" alt=""><label class="case"><input type="radio" name="principale" value="${i}" ${i === 0 ? brut("checked") : ""}> Photo principale</label><label class="case"><input type="checkbox" name="retirer" value="${i}"> Retirer</label></div>`)}
+          <label>${p.image ? "Ajouter des photos" : "Ajouter des photos (la première sera la photo principale)"}<input type="file" name="fichiers" accept="image/jpeg,image/png,image/webp" multiple></label>
+          <p class="aide">Face, dos, détail, couleurs : jusqu'à 5 photos.</p></fieldset>
         <label class="case"><input type="checkbox" name="published" ${p.published === false ? "" : brut("checked")}> Visible dans la boutique</label>
         <button class="bouton grand">Enregistrer</button></form>`);
+      majPromo(document.querySelector('[data-form="produit"]'));
     },
     categorie: el => {
       const c = S.categories.find(x => x.id === Number(el.dataset.id)) || {};
@@ -378,21 +396,33 @@
     stock: f => agir(DB.enregistrerProduit({ stock: Number(f.elements.stock.value) }, Number(f.dataset.id)), "Stock mis à jour"),
     async produit(f) {
       const d = new FormData(f), id = Number(f.dataset.id) || null, ancien = S.produits.find(p => p.id === id);
-      const p = { name: d.get("name").trim(), category_id: Number(d.get("category_id")), price: Number(d.get("price")), old_price: Number(d.get("old_price")) || null,
+      const normal = Number(d.get("normal")), promo = d.has("promo");
+      const p = { name: d.get("name").trim(), category_id: Number(d.get("category_id")), price: promo ? Number(d.get("price")) : normal, old_price: promo ? normal : null,
         stock: Number(d.get("stock")), description: d.get("description").trim(), published: d.has("published") };
-      const fichier = d.get("fichier"), cadre = f.querySelector('[role="alert"]');
+      const cadre = f.querySelector('[role="alert"]');
+      // photos : celles gardées (la principale en premier), puis les nouvelles
+      const vues = ancien ? [ancien.image, ...(ancien.images || [])].filter(Boolean) : [];
+      const retirer = new Set(d.getAll("retirer").map(Number));
+      let gardees = vues.filter((u, i) => !retirer.has(i));
+      const choisie = !retirer.has(Number(d.get("principale"))) && vues[Number(d.get("principale"))] || gardees[0];
+      if (choisie) gardees = [choisie, ...gardees.filter(u => u !== choisie)];
+      const fichiers = d.getAll("fichiers").filter(x => x && x.size);
       const corriger = liste => {
         poser(cadre, html`<b>Veuillez corriger :</b><ul>${liste.map(x => html`<li>${x}</li>`)}</ul>`);
         cadre.hidden = false; cadre.scrollIntoView({ block: "nearest" });
       };
       // en ligne, une vraie photo envoyée est exigée ; la démonstration accepte ses illustrations
-      const aUnePhoto = !!fichier?.size || !!ancien && (DEMO || /\/storage\/v1\/object\/public\/produits\//.test(ancien.image));
-      const inchange = ancien?.published && ["name", "description", "category_id", "price", "old_price"].every(k => ancien[k] === p[k]) && !fichier?.size;
+      const aUnePhoto = fichiers.length > 0 || gardees.some(u => DEMO || /\/storage\/v1\/object\/public\/produits\//.test(u));
+      const inchange = ancien?.published && ["name", "description", "category_id", "price", "old_price"].every(k => ancien[k] === p[k])
+        && !fichiers.length && JSON.stringify(gardees) === JSON.stringify(vues);
+      if (gardees.length + fichiers.length > 5) return corriger(["5 photos au maximum par produit"]);
+      if (promo && !(p.price > 0)) return corriger(["Indiquez le prix en promotion"]);
       const pb = window.controlerProduit(inchange ? { ...p, published: false } : p, aUnePhoto);
       if (pb.length) return corriger(pb);
       try {
-        if (fichier?.size) p.image = await DB.envoyerPhoto(await preparerPhoto(fichier), S.moi);
-        else if (!ancien) p.image = "";
+        const toutes = [...gardees];
+        for (const x of fichiers) toutes.push(await DB.envoyerPhoto(await preparerPhoto(x), S.moi));
+        p.image = toutes[0] || ""; p.images = toutes.slice(1);
         if (!ancien) p.vendor_id = S.moi.id;
         await agir(DB.enregistrerProduit(p, id), p.published ? "Produit publié" : "Brouillon enregistré");
       } catch (e) { corriger([e.message.replace(/^Produit à corriger : /, "")]); }
