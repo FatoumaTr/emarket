@@ -26,7 +26,7 @@
   const photo = u => /^(img\/|https:\/\/|data:image\/(jpeg|png|webp);)/.test(u || "") ? u : "img/cat-autre.svg";
 
   const numeroBoutique = String(C.WHATSAPP || "").replace(/[^0-9]/g, "");
-  const etat = { categories: [], boutiques: {}, produits: [], panier: lirePanier() };
+  const etat = { categories: [], boutiques: {}, logos: {}, produits: [], panier: lirePanier() };
 
   function lirePanier() {
     try {
@@ -55,6 +55,7 @@
     const [c, b, p] = await Promise.all([DB.categories(), DB.boutiques(), DB.catalogue()]);
     etat.categories = c;
     etat.boutiques = Object.fromEntries(b.map(x => [x.id, x.shop_name]));
+    etat.logos = Object.fromEntries(b.map(x => [x.id, x.logo || ""]));
     etat.produits = p.filter(x => etat.boutiques[x.vendor_id]);
     etat.panier = etat.panier.filter(a => etat.produits.some(x => x.id === a.id && x.stock > 0));
     etat.panier.forEach(a => { a.qty = Math.min(a.qty, 20, etat.produits.find(x => x.id === a.id).stock); });
@@ -76,6 +77,7 @@
       </div>
       <nav class="rayons" aria-label="Catégories"><div class="largeur">
         <a href="#/boutique">Tout voir</a>
+        <a href="#/boutiques">Boutiques</a>
         <a href="#/suivi">Suivre ma commande</a>
         ${etat.categories.map(c => html`<a href="#/boutique?cat=${c.id}">${c.name}</a>`)}
       </div></nav>`);
@@ -135,23 +137,44 @@
         <ol><li><b>Choisissez</b> vos articles et ajoutez-les au panier.</li><li><b>Indiquez</b> votre nom, votre numéro et votre adresse.</li><li><b>Recevez</b> l'appel du vendeur, puis votre colis.</li></ol></section>`;
   }
 
+  const logoBoutique = id => /^(https:\/\/|data:image\/jpeg;)/.test(etat.logos[id] || "")
+    ? html`<img class="logo-b" src="${etat.logos[id]}" alt="">`
+    : html`<span class="logo-b initiale" aria-hidden="true">${String(etat.boutiques[id] || "?").trim().charAt(0).toUpperCase()}</span>`;
+
+  function boutiques(q) {
+    const mot = (q.get("q") || "").slice(0, 60);
+    const norme = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+    const liste = Object.keys(etat.boutiques)
+      .map(id => ({ id, nom: etat.boutiques[id], n: etat.produits.filter(p => p.vendor_id === id).length }))
+      .filter(b => b.n > 0 && (!mot || norme(b.nom).includes(norme(mot))))
+      .sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom));
+    return html`<div class="largeur liste-boutiques">
+      <div class="titre"><div><h1>Boutiques</h1><p>${liste.length} boutique(s)</p></div>
+        <form class="recherche" role="search" data-form="recherche-boutique"><input type="search" name="q" value="${mot}" placeholder="Chercher une boutique…" aria-label="Chercher une boutique" maxlength="60"><button class="bouton">Chercher</button></form></div>
+      ${liste.length ? html`<div class="grille-boutiques">${liste.map(b => html`<a class="carte-boutique" href="#/boutique?vendeur=${window.cleBoutique(b.id, b.nom)}">${logoBoutique(b.id)}<b>${b.nom}</b><span>${b.n} produit${b.n > 1 ? "s" : ""}</span></a>`)}</div>`
+        : html`<div class="vide"><h3>Aucune boutique trouvée</h3><p>Essayez un autre nom.</p><a class="bouton" href="#/boutiques">Voir toutes les boutiques</a></div>`}
+    </div>`;
+  }
+
   function boutique(q) {
     const cat = Number(q.get("cat")), mot = (q.get("q") || "").slice(0, 60), tri = q.get("tri") || "recent";
+    const cleV = (q.get("vendeur") || "").slice(0, 60), vend = cleV ? Object.keys(etat.boutiques).find(id => window.cleBoutique(id, etat.boutiques[id]) === cleV) : "";
     const norme = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-    let l = etat.produits.filter(p => (!cat || p.category_id === cat) && (!mot || norme(p.name + " " + p.description + " " + etat.boutiques[p.vendor_id]).includes(norme(mot))));
+    let l = etat.produits.filter(p => (!cleV || p.vendor_id === vend) && (!cat || p.category_id === cat) && (!mot || norme(p.name + " " + p.description + " " + etat.boutiques[p.vendor_id]).includes(norme(mot))));
     if (tri === "moins") l.sort((a, b) => a.price - b.price);
     if (tri === "plus") l.sort((a, b) => b.price - a.price);
     if (tri === "promo") l = l.filter(p => p.old_price > p.price);
-    const lien = (c, t) => { const u = new URLSearchParams(); if (c) u.set("cat", c); if (t !== "recent") u.set("tri", t); return "#/boutique" + (String(u) ? "?" + u : ""); };
+    const lien = (c, t) => { const u = new URLSearchParams(); if (cleV) u.set("vendeur", cleV); if (c) u.set("cat", c); if (t !== "recent") u.set("tri", t); return "#/boutique" + (String(u) ? "?" + u : ""); };
     const nom = etat.categories.find(c => c.id === cat)?.name;
-    return html`<div class="largeur catalogue">
+    const nomV = vend ? etat.boutiques[vend] : "";
+    return html`${cleV ? html`<div class="largeur bandeau-boutique">${vend ? html`<p>${logoBoutique(vend)} Vous êtes dans la boutique <b>${nomV}</b>. <a href="#/boutique">Voir toute la boutique EMarket</a></p>` : html`<p>Cette boutique n'existe plus ou le lien est incorrect. <a href="#/boutique">Voir toute la boutique EMarket</a></p>`}</div>` : ""}<div class="largeur catalogue">
       <aside aria-label="Filtrer"><h2>Rayons</h2>
         <a href="${lien(0, tri)}" class="${!cat ? "actif" : ""}">Tous les produits</a>
         ${etat.categories.map(c => html`<a href="${lien(c.id, tri)}" class="${cat === c.id ? "actif" : ""}">${c.name}</a>`)}
       </aside>
       <section>
-        <div class="titre"><div><h1>${mot ? "Résultats pour « " + mot + " »" : nom || (tri === "promo" ? "Articles en promotion" : "Tous les produits")}</h1><p>${l.length} article(s)</p></div>
-          <label>Trier <select data-change="tri" data-cat="${cat || ""}">
+        <div class="titre"><div><h1>${mot ? "Résultats pour « " + mot + " »" : nom || (nomV ? "Boutique " + nomV : "") || (tri === "promo" ? "Articles en promotion" : "Tous les produits")}</h1><p>${l.length} article(s)</p></div>
+          <label>Trier <select data-change="tri" data-cat="${cat || ""}" data-vendeur="${cleV}">
             ${[["recent", "Nouveautés"], ["moins", "Prix croissant"], ["plus", "Prix décroissant"], ["promo", "En promotion"]].map(o => html`<option value="${o[0]}" ${tri === o[0] ? brut("selected") : ""}>${o[1]}</option>`)}
           </select></label></div>
         ${grille(l)}
@@ -169,7 +192,7 @@
       <div class="fiche">
         <div class="galerie"><img class="grande" src="${photo(vues[0])}" alt="${p.name}">
           ${vues.length > 1 ? html`<div class="miniatures">${vues.map((u, i) => html`<button type="button" class="${i ? "" : "actif"}" data-action="voir-photo" data-src="${photo(u)}" aria-label="Voir la photo ${i + 1}"><img src="${photo(u)}" alt=""></button>`)}</div>` : ""}</div>
-        <div><p class="vendeur">Vendu par ${etat.boutiques[p.vendor_id]}</p><h1>${p.name}</h1>
+        <div><p class="vendeur">Vendu par <a href="#/boutique?vendeur=${window.cleBoutique(p.vendor_id, etat.boutiques[p.vendor_id])}">${etat.boutiques[p.vendor_id]}</a></p><h1>${p.name}</h1>
           <p class="prix gros"><strong>${prix(p.price)}</strong>${p.old_price > p.price ? html`<s>${prix(p.old_price)}</s><em class="promo-pastille">−${Math.round((1 - p.price / p.old_price) * 100)} %</em>` : ""}</p>
           <p class="stock ${p.stock > 5 ? "ok" : p.stock ? "bas" : "non"}">${p.stock > 5 ? "En stock" : p.stock ? "Plus que " + p.stock + " en stock" : "Rupture de stock"}</p>
           <p class="description">${p.description}</p>
@@ -300,6 +323,7 @@
         await charger(); if (moi !== tour) return;
         entete();
         if (parts[0] === "boutique") poser(zone, boutique(q));
+        else if (parts[0] === "boutiques") poser(zone, boutiques(q));
         else if (parts[0] === "produit") poser(zone, fiche(Number(parts[1])));
         else if (parts[0] === "panier") poser(zone, panier());
         else if (parts[0] === "merci") poser(zone, html`<div class="largeur vide merci"><span class="coche">✓</span><h1>Merci, votre commande est enregistrée !</h1><p>Référence : <strong>${(parts[1] || "").slice(0, 20)}</strong></p><p>Le vendeur vous appellera pour confirmer la livraison.</p><p>Notez cette référence : elle permet de suivre votre commande.</p><div class="boutons"><a class="bouton" href="#/suivi">Suivre ma commande</a><a class="bouton clair" href="#/">Retour à l'accueil</a></div></div>`);
@@ -349,6 +373,7 @@
     }
   }
   const formulaires = {
+    "recherche-boutique": f => { location.hash = "#/boutiques?q=" + encodeURIComponent(f.elements.q.value.trim()); },
     recherche: f => { location.hash = "#/boutique?q=" + encodeURIComponent(f.elements.q.value.trim()); },
     async suivi(f) {
       const l = await DB.suivre(f.elements.ref.value, f.elements.tel.value);
@@ -400,7 +425,7 @@
   document.addEventListener("change", async e => {
     const el = e.target.closest("[data-change]"); if (!el) return;
     try {
-      if (el.dataset.change === "tri") location.hash = "#/boutique?" + new URLSearchParams({ ...(el.dataset.cat && { cat: el.dataset.cat }), tri: el.value });
+      if (el.dataset.change === "tri") location.hash = "#/boutique?" + new URLSearchParams({ ...(el.dataset.vendeur && { vendeur: el.dataset.vendeur }), ...(el.dataset.cat && { cat: el.dataset.cat }), tri: el.value });
     } catch (err) { dire(err.message, true); }
   });
   document.addEventListener("keydown", e => { if (e.key === "Escape") tiroir(false); });

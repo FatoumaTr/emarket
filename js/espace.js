@@ -37,7 +37,7 @@
     document.title = "Espace vendeur";
     if (!S.moi) return connexion(zone);
     const menu = [["tableau", "Tableau de bord"], ["commandes", "Commandes"], ["produits", "Produits et stocks"], ["commissions", "Commissions"],
-      ...(admin() ? [["demandes", "Demandes"], ["vendeurs", "Vendeurs"], ["suivi", "Suivi vendeurs"], ["signalements", "Signalements"], ["categories", "Catégories"]] : []), ["compte", "Mon compte"]];
+      ...(admin() ? [["demandes", "Demandes"], ["vendeurs", "Vendeurs"], ["suivi", "Suivi vendeurs"], ["signalements", "Signalements"], ["categories", "Catégories"]] : []), ["inviter", "Inviter mes clients"], ["compte", "Mon compte"]];
     S.onglet = menu.some(m => m[0] === onglet) ? onglet : "tableau";
     [S.categories, S.produits, S.lignes] = await Promise.all([DB.categories(), DB.mesProduits(S.moi), DB.lignes(S.moi)]);
     [S.vendeurs, S.demandes, S.signalements] = admin() ? await Promise.all([DB.vendeurs(), DB.demandes(), DB.signalements()]) : [[S.moi], [], []];
@@ -172,7 +172,22 @@
     },
     categories: () => html`<div class="titre"><h1>Catégories</h1><button class="bouton" data-action="categorie">+ Nouvelle catégorie</button></div>
       <div class="tableau"><table><tbody>${S.categories.map(c => html`<tr><td><img src="${photo(c.image)}" alt=""></td><td><b>${c.name}</b></td><td>Position ${c.position}</td><td><button class="bouton clair" data-action="categorie" data-id="${c.id}">Modifier</button> <button class="bouton danger" data-action="suppr-categorie" data-id="${c.id}">Supprimer</button></td></tr>`)}</tbody></table></div>`,
-    compte: () => html`<h1>Mon compte</h1><div class="carte"><p><b>${S.moi.shop_name}</b><br>${S.moi.email}</p>
+    inviter() {
+      const lien = location.origin + location.pathname + "#/boutique?vendeur=" + window.cleBoutique(S.moi.id, S.moi.shop_name);
+      const message = "Bonjour 👋 Ma boutique « " + S.moi.shop_name + " » est maintenant sur EMarket !\n\nTu peux voir tous mes produits et commander ici :\n👉 " + lien + "\n\nPartage-la à ceux qui pourraient être intéressés. Merci !";
+      return html`<h1>Inviter mes clients</h1>
+        <p class="aide">Vos clients voient seulement vos produits avec ce lien. Partagez-le sur votre statut WhatsApp, Instagram ou TikTok, une fois par semaine : c'est le meilleur moyen d'avoir des commandes.</p>
+        <div class="carte"><div class="formulaire"><label>Le lien de votre boutique<input id="copie-lien" readonly value="${lien}"></label></div>
+          <div class="boutons"><button type="button" class="bouton" data-action="copier" data-cible="copie-lien">Copier le lien</button><a class="bouton clair" href="${lien}" target="_blank" rel="noopener noreferrer">Voir ma boutique</a></div></div>
+        <div class="carte"><div class="formulaire"><label>Message prêt à envoyer<textarea id="copie-message" readonly rows="7">${message}</textarea></label></div>
+          <div class="boutons"><a class="bouton" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener noreferrer">Envoyer par WhatsApp</a><button type="button" class="bouton clair" data-action="copier" data-cible="copie-message">Copier le message</button></div></div>`;
+    },
+    compte: () => html`<h1>Mon compte</h1>
+      <div class="carte"><h2>Photo de ma boutique</h2><p class="aide">Votre logo ou une belle photo : elle s'affiche dans la liste « Boutiques » du site. Une photo carrée est idéale.</p>
+        <div class="logo-compte">${/^(https:\/\/|data:image\/jpeg;)/.test(S.moi.logo || "") ? html`<img class="logo-b" src="${S.moi.logo}" alt="Logo actuel">` : html`<span class="logo-b initiale" aria-hidden="true">${String(S.moi.shop_name).trim().charAt(0).toUpperCase()}</span>`}
+          <form data-form="logo" class="formulaire"><label>Choisir une photo<input type="file" name="fichier" accept="image/jpeg,image/png,image/webp" required></label><button class="bouton">Enregistrer la photo</button></form></div>
+        ${S.moi.logo ? html`<div class="boutons"><button type="button" class="bouton clair" data-action="retirer-logo">Retirer la photo</button></div>` : ""}</div>
+      <div class="carte"><p><b>${S.moi.shop_name}</b><br>${S.moi.email}</p>
       <form data-form="motdepasse" class="formulaire"><label>Nouveau mot de passe (10 caractères minimum)<input type="password" name="mdp" required minlength="10" autocomplete="new-password"></label><label>Confirmer<input type="password" name="mdp2" required minlength="10" autocomplete="new-password"></label><button class="bouton">Changer le mot de passe</button></form></div>`
   };
 
@@ -208,11 +223,11 @@
   }
 
   /* La photo est redessinée : taille réduite et métadonnées (position GPS) supprimées. */
-  async function preparerPhoto(fichier) {
+  async function preparerPhoto(fichier, maxi = 1000) {
     if (!["image/jpeg", "image/png", "image/webp"].includes(fichier.type)) throw new Error("Photo au format JPG, PNG ou WebP uniquement");
     if (fichier.size > 10 * 1024 * 1024) throw new Error("Photo trop lourde (10 Mo maximum)");
     const image = await createImageBitmap(fichier).catch(() => { throw new Error("Fichier image illisible"); });
-    const r = Math.min(1, 1000 / Math.max(image.width, image.height));
+    const r = Math.min(1, maxi / Math.max(image.width, image.height));
     const c = document.createElement("canvas");
     c.width = Math.round(image.width * r); c.height = Math.round(image.height * r);
     const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(image, 0, 0, c.width, c.height);
@@ -318,6 +333,7 @@
           <p class="aide">Suppression définitive : l'article disparaît aussi des ventes, des commissions et de l'espace du vendeur${l.commission_paid_at ? ", alors que sa commission est déjà enregistrée comme reçue" : ""}.</p>
           <button class="bouton danger grand">Supprimer définitivement</button></form>`);
     },
+    "retirer-logo": async () => { await DB.definirLogo(""); await naviguer(true); dire("Photo retirée"); },
     copier: async el => {
       const c = document.getElementById(el.dataset.cible); if (!c) return;
       try { await navigator.clipboard.writeText(c.value); }
@@ -450,6 +466,11 @@
       if (fichier?.size) c.image = await DB.envoyerPhoto(await preparerPhoto(fichier), S.moi);
       await DB.enregistrerCategorie(c, id);
       await agir(ranger(id, c.name, c.position), "Catégorie enregistrée");
+    },
+    async logo(f) {
+      const fichier = f.elements.fichier.files[0]; if (!fichier) throw new Error("Choisissez une photo");
+      await DB.definirLogo(await DB.envoyerPhoto(await preparerPhoto(fichier, 400), S.moi));
+      await naviguer(true); dire("Photo de la boutique enregistrée");
     },
     async motdepasse(f) {
       if (f.elements.mdp.value !== f.elements.mdp2.value) throw new Error("Les deux mots de passe sont différents");

@@ -57,6 +57,7 @@
       moi,
       categories: async () => ok(await sb.from("categories").select("*").order("position").order("name")),
       boutiques: async () => ok(await sb.from("shops").select("*")),
+      definirLogo: async url => { ok(await sb.rpc("definir_logo", { p_url: url })); },
       catalogue: async () => ok(await sb.from("products").select("*").eq("published", true).order("created_at", { ascending: false })),
       commander: async c => ok(await sb.rpc("place_order", { p_name: c.nom, p_phone: c.tel, p_address: c.adresse, p_note: c.note, p_items: c.articles })),
       suivre: async (ref, tel) => ok(await sb.rpc("track_order", { p_ref: ref, p_phone: tel })),
@@ -176,7 +177,8 @@
     return {
       moi,
       categories: async () => copie(db().categories).sort((a, b) => a.position - b.position),
-      boutiques: async () => db().profiles.filter(p => p.active).map(p => ({ id: p.id, shop_name: p.shop_name })),
+      boutiques: async () => db().profiles.filter(p => p.active).map(p => ({ id: p.id, shop_name: p.shop_name, logo: p.logo || "" })),
+      definirLogo: async url => { (await moi()).logo = url; sauver(); },
       catalogue: async () => copie(db().products.filter(p => p.published && actifs().has(p.vendor_id))),
       async commander(c) {
         const d = db(), tel = c.tel.replace(/[^0-9+]/g, "");
@@ -355,5 +357,7 @@
     // configuration invalide : on l'affiche au lieu de laisser une page blanche
     window.DB = new Proxy({}, { get: () => async () => { throw e; } });
   }
+  /* Clé du lien d'une boutique : nom sans accent + 4 caractères de l'identifiant (ex. cocotima-91e1). */
+  window.cleBoutique = (id, nom) => String(nom || "boutique").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) + "-" + String(id).replace(/[^a-z0-9]/gi, "").slice(0, 4).toLowerCase();
   window.DEMO = DEMO;
 })();
