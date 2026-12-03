@@ -191,10 +191,13 @@
     if (r?.demo) return dire(texte + " (démonstration : aucun e-mail)");
     if (r?.envoye) return dire(texte + " : e-mail envoyé");
     let n = String(tel || "").replace(/\D/g, ""); if (n.length === 9) n = "221" + n;
-    const message = r?.lien ? "Votre accès vendeur EMarket : " + r.lien : "Réponse à votre demande vendeur EMarket : elle n'a pas été retenue.";
-    fenetre("E-mail non envoyé", html`<p>${texte}, mais l'e-mail n'est pas parti. Prévenez la personne vous-même.</p>
-      ${r?.lien ? html`<div class="formulaire"><label>Lien personnel (à ne donner qu'à cette personne)<input readonly value="${r.lien}"></label></div>` : ""}
-      ${n ? html`<p><a class="bouton" href="https://wa.me/${n}?text=${encodeURIComponent(message)}" target="_blank" rel="noopener noreferrer">Envoyer par WhatsApp</a></p>` : ""}`);
+    const message = r?.lien ? "Bonjour 👋 Ta demande est validée, bienvenue sur EMarket ! 🎉\n\nVoici ton lien d'accès personnel (à ouvrir rapidement, il expire) :\n👉 " + r.lien + "\n\nChoisis ton mot de passe, puis ajoute tes produits (jusqu'à 5 photos chacun). Si tu as une question, écris-moi ici. Merci"
+      : "Réponse à votre demande vendeur EMarket : elle n'a pas été retenue.";
+    fenetre("E-mail non envoyé", html`<p>${texte}, mais l'e-mail n'est pas parti. Envoyez ce message à la personne (le lien est personnel).</p>
+      ${r?.lien ? html`<div class="formulaire"><label>Lien personnel<input id="copie-lien" readonly value="${r.lien}"></label></div><div class="boutons"><button type="button" class="bouton" data-action="copier" data-cible="copie-lien">Copier le lien</button></div>` : ""}
+      <div class="formulaire"><label>Message prêt à envoyer<textarea id="copie-message" readonly rows="8">${message}</textarea></label></div>
+      <div class="boutons"><button type="button" class="bouton clair" data-action="copier" data-cible="copie-message">Copier le message</button></div>
+      ${n ? html`<div class="boutons"><a class="bouton" href="https://wa.me/${n}?text=${encodeURIComponent(message)}" target="_blank" rel="noopener noreferrer">Envoyer par WhatsApp</a> <a class="bouton clair" href="sms:+${n}?body=${encodeURIComponent(message)}">Envoyer par SMS</a></div>` : ""}`);
   }
 
   function fenetre(titre, corps) {
@@ -314,6 +317,12 @@
           ${enStock ? html`<label class="case"><input type="checkbox" name="stock" checked> Remettre la quantité en stock (pour un essai)</label>` : ""}
           <p class="aide">Suppression définitive : l'article disparaît aussi des ventes, des commissions et de l'espace du vendeur${l.commission_paid_at ? ", alors que sa commission est déjà enregistrée comme reçue" : ""}.</p>
           <button class="bouton danger grand">Supprimer définitivement</button></form>`);
+    },
+    copier: async el => {
+      const c = document.getElementById(el.dataset.cible); if (!c) return;
+      try { await navigator.clipboard.writeText(c.value); }
+      catch { c.focus(); c.select(); if (!document.execCommand("copy")) throw new Error("Copie impossible : sélectionnez le texte et copiez-le"); }
+      dire("Copié");
     },
     "suppr-demande": el => {
       const d = S.demandes.find(x => x.id === Number(el.dataset.id));
