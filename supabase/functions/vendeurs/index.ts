@@ -59,19 +59,27 @@ export async function traiter(req: Request, { db, env, envoyer = fetch }: Deps):
     return data.user.id;
   }
 
-  /* Crée le compte (ou reprend l'existant) et fabrique un lien pour choisir le mot de passe. */
+  const sha256 = async (t: string) =>
+    [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const cleAleatoire = () => {
+    const a = new Uint8Array(32); crypto.getRandomValues(a);
+    return btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  };
+
+  /* Crée le compte (ou reprend l'existant) et fabrique un lien personnel : valable jusqu'au premier clic.
+     Un nouveau lien remplace les anciens liens non utilisés. Seul l'empreinte (SHA-256) du lien est gardée en base. */
   async function lienAcces(email: string) {
-    let type = "invite";
-    let r = await db.auth.admin.generateLink({ type, email });
-    if (r.error) { type = "recovery"; r = await db.auth.admin.generateLink({ type, email }); }
-    if (r.error || !r.data?.properties?.hashed_token) { console.error(r.error); throw new Refus("Impossible de créer le compte", 500); }
-    return {
-      id: r.data.user.id as string,
-      lien: `${site}/#/activer?token_hash=${encodeURIComponent(r.data.properties.hashed_token)}&type=${type}`,
-    };
+    let r = await db.auth.admin.generateLink({ type: "invite", email }); // crée le compte (aucun e-mail Supabase)
+    if (r.error) r = await db.auth.admin.generateLink({ type: "recovery", email });
+    if (r.error || !r.data?.user?.id) { console.error(r.error); throw new Refus("Impossible de créer le compte", 500); }
+    const id = r.data.user.id as string;
+    verifier(await db.from("access_links").delete().eq("user_id", id).is("used_at", null));
+    const cle = cleAleatoire();
+    verifier(await db.from("access_links").insert({ token_hash: await sha256(cle), user_id: id }));
+    return { id, lien: `${site}/#/activer?cle=${cle}` };
   }
   const texteAcces = (boutique: string, lien: string) =>
-    `Bonjour,\n\nVotre compte vendeur « ${boutique} » sur EMarket est prêt.\nChoisissez votre mot de passe avec ce lien personnel (à ouvrir rapidement, il expire) :\n${lien}\n\nEnsuite, connectez-vous dans « Espace vendeur » avec cette adresse e-mail.\nSi le lien a expiré, demandez-en un nouveau à la boutique.\n\nEMarket`;
+    `Bonjour,\n\nVotre compte vendeur « ${boutique} » sur EMarket est prêt.\nChoisissez votre mot de passe avec ce lien personnel (il ne sert qu'une fois : ouvrez-le quand vous voulez) :\n${lien}\n\nEnsuite, connectez-vous dans « Espace vendeur » avec cette adresse e-mail.\nSi le lien ne marche plus, demandez-en un nouveau à la boutique.\n\nEMarket`;
 
   try {
     if (req.method !== "POST") throw new Refus("Méthode non autorisée", 405);
@@ -96,6 +104,27 @@ export async function traiter(req: Request, { db, env, envoyer = fetch }: Deps):
         }
       }
       return repondre({ ok: true });
+    }
+
+    if (d.action === "activer") { // appelé par le vendeur lui-même, sans connexion : le lien secret fait foi
+      const cle = ligne(d.cle, 100), mdp = String(d.mdp ?? "");
+      if (!/^[A-Za-z0-9_-]{20,64}$/.test(cle)) throw new Refus("Lien invalide : demandez-en un nouveau à la boutique");
+      if (mdp.length < 10 || mdp.length > 72) throw new Refus("Le mot de passe doit contenir entre 10 et 72 caractères");
+      const h = await sha256(cle);
+      // on « consomme » le lien d'abord, en une seule opération : deux clics en même temps ne passent pas tous les deux
+      const pris: any = verifier(await db.from("access_links").update({ used_at: new Date().toISOString() }).eq("token_hash", h).is("used_at", null).select("user_id"));
+      if (!pris?.length) throw new Refus("Lien déjà utilisé ou invalide : demandez-en un nouveau à la boutique");
+      const rendre = async () => { await db.from("access_links").update({ used_at: null }).eq("token_hash", h); };
+      const uid = pris[0].user_id as string;
+      const p: any = verifier(await db.from("profiles").select("email, role, active").eq("id", uid).maybeSingle());
+      if (!p || p.role !== "vendor" || !p.active) { await rendre(); throw new Refus("Ce compte n'est pas actif : contactez la boutique", 403); }
+      const r = await db.auth.admin.updateUserById(uid, { password: mdp, email_confirm: true });
+      if (r.error) {
+        await rendre(); console.error(r.error);
+        if (r.error.status === 422 || /password/i.test(String(r.error.code ?? r.error.message))) throw new Refus("Mot de passe refusé : choisissez-en un plus solide");
+        throw new Refus("Impossible d'enregistrer le mot de passe", 500);
+      }
+      return repondre({ ok: true, email: p.email });
     }
 
     const admin = await administrateur();

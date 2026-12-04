@@ -58,6 +58,7 @@
       categories: async () => ok(await sb.from("categories").select("*").order("position").order("name")),
       boutiques: async () => ok(await sb.from("shops").select("*")),
       definirLogo: async url => { ok(await sb.rpc("definir_logo", { p_url: url })); },
+      definirBio: async t => { ok(await sb.rpc("definir_bio", { p_bio: t })); },
       catalogue: async () => ok(await sb.from("products").select("*").eq("published", true).order("created_at", { ascending: false })),
       commander: async c => ok(await sb.rpc("place_order", { p_name: c.nom, p_phone: c.tel, p_address: c.adresse, p_note: c.note, p_items: c.articles })),
       suivre: async (ref, tel) => ok(await sb.rpc("track_order", { p_ref: ref, p_phone: tel })),
@@ -99,6 +100,12 @@
       decider: (id, action, motif) => fonction({ action, id, motif }),
       relancer: vendeur => fonction({ action: "relancer", vendeur }),
       async activer(jeton, type, mdp) {
+        if (type === "cle") { // nouveau lien : valable jusqu'au premier clic (fonction serveur « vendeurs »)
+          const r = await fonction({ action: "activer", cle: jeton, mdp });
+          ok(await sb.auth.signInWithPassword({ email: r.email, password: mdp }));
+          if (!await moi()) throw new Error("Ce compte n'a pas accès à la boutique");
+          return;
+        }
         if (jetonUtilise !== jeton) { // le lien ne sert qu'une fois : on ne le revérifie pas si seul le mot de passe a échoué
           const { error } = await sb.auth.verifyOtp({ token_hash: jeton, type });
           if (error) throw new Error("Lien expiré ou déjà utilisé : demandez-en un nouveau à la boutique");
@@ -177,8 +184,12 @@
     return {
       moi,
       categories: async () => copie(db().categories).sort((a, b) => a.position - b.position),
-      boutiques: async () => db().profiles.filter(p => p.active).map(p => ({ id: p.id, shop_name: p.shop_name, logo: p.logo || "" })),
+      boutiques: async () => db().profiles.filter(p => p.active).map(p => ({ id: p.id, shop_name: p.shop_name, logo: p.logo || "", bio: p.bio || "" })),
       definirLogo: async url => { (await moi()).logo = url; sauver(); },
+      definirBio: async t => {
+        t = String(t).trim(); if (t.length > 200) throw new Error("Présentation trop longue (200 caractères maximum)");
+        if (/(https?:\/\/|www\.|@|[0-9]([ .-]*[0-9]){7,})/i.test(t)) throw new Error("Pas de numéro de téléphone, de lien ni d'e-mail dans la présentation");
+        (await moi()).bio = t; sauver(); },
       catalogue: async () => copie(db().products.filter(p => p.published && actifs().has(p.vendor_id))),
       async commander(c) {
         const d = db(), tel = c.tel.replace(/[^0-9+]/g, "");

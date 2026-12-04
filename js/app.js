@@ -26,7 +26,7 @@
   const photo = u => /^(img\/|https:\/\/|data:image\/(jpeg|png|webp);)/.test(u || "") ? u : "img/cat-autre.svg";
 
   const numeroBoutique = String(C.WHATSAPP || "").replace(/[^0-9]/g, "");
-  const etat = { categories: [], boutiques: {}, logos: {}, produits: [], panier: lirePanier() };
+  const etat = { categories: [], boutiques: {}, logos: {}, bios: {}, rayons: [], produits: [], panier: lirePanier() };
 
   function lirePanier() {
     try {
@@ -56,7 +56,9 @@
     etat.categories = c;
     etat.boutiques = Object.fromEntries(b.map(x => [x.id, x.shop_name]));
     etat.logos = Object.fromEntries(b.map(x => [x.id, x.logo || ""]));
+    etat.bios = Object.fromEntries(b.map(x => [x.id, x.bio || ""]));
     etat.produits = p.filter(x => etat.boutiques[x.vendor_id]);
+    etat.rayons = etat.categories.filter(c => etat.produits.some(x => x.category_id === c.id)); // seulement les rayons qui ont des produits
     etat.panier = etat.panier.filter(a => etat.produits.some(x => x.id === a.id && x.stock > 0));
     etat.panier.forEach(a => { a.qty = Math.min(a.qty, 20, etat.produits.find(x => x.id === a.id).stock); });
   }
@@ -79,12 +81,12 @@
         <a href="#/boutique">Tout voir</a>
         <a href="#/boutiques">Boutiques</a>
         <a href="#/suivi">Suivre ma commande</a>
-        ${etat.categories.map(c => html`<a href="#/boutique?cat=${c.id}">${c.name}</a>`)}
+        ${etat.rayons.map(c => html`<a href="#/boutique?cat=${c.id}">${c.name}</a>`)}
       </div></nav>`);
     poser($("#pied"), html`
       <div class="largeur colonnes">
         <div><p class="logo-carte"><img src="img/logo-complet.png" alt="${C.NOM}"></p><p>${C.SLOGAN}.</p></div>
-        <div><h3>Rayons</h3>${etat.categories.slice(0, 5).map(c => html`<a href="#/boutique?cat=${c.id}">${c.name}</a>`)}</div>
+        <div><h3>Rayons</h3>${etat.rayons.slice(0, 5).map(c => html`<a href="#/boutique?cat=${c.id}">${c.name}</a>`)}</div>
         <div><h3>Contact</h3><p>${C.VILLE}</p>${/^\d{9,15}$/.test(numeroBoutique) ? html`<a href="https://wa.me/${numeroBoutique}" target="_blank" rel="noopener noreferrer">Écrire sur WhatsApp</a>` : ""}<a href="#/suivi">Suivre ma commande</a><a href="#/vendre">Devenir vendeur</a><a href="#/espace">Espace vendeur</a></div>
       </div>
       <p class="installer"><button class="bouton" data-action="installer">Télécharger l'application</button></p>
@@ -115,7 +117,7 @@
     const promos = etat.produits.filter(p => p.old_price > p.price && p.stock > 0).slice(0, 4);
     // la bannière montre 4 rayons, en priorité ceux qui ont une vraie photo
     const aPhoto = c => !String(c.image).startsWith("img/");
-    const vedettes = [...etat.categories.filter(aPhoto), ...etat.categories.filter(c => !aPhoto(c))].slice(0, 4);
+    const vedettes = [...etat.rayons.filter(aPhoto), ...etat.rayons.filter(c => !aPhoto(c))].slice(0, 4);
     return html`
       <section class="hero"><div class="largeur">
         <div class="accroche">
@@ -129,7 +131,7 @@
         </div>
       </div></section>
       <section class="largeur bloc" id="rayons"><h2>Nos rayons</h2>
-        <div class="categories">${etat.categories.map(c => html`<a class="categorie apparait" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt="" loading="lazy"><span>${c.name}</span></a>`)}</div>
+        <div class="categories">${etat.rayons.map(c => html`<a class="categorie apparait" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt="" loading="lazy"><span>${c.name}</span></a>`)}</div>
       </section>
       ${promos.length ? html`<section class="largeur bloc"><div class="titre"><h2>Articles en promotion</h2><a href="#/boutique?tri=promo">Tout voir</a></div>${grille(promos)}</section>` : ""}
       <section class="largeur bloc"><div class="titre"><h2>Nouveautés</h2><a href="#/boutique">Tout voir</a></div>${grille(etat.produits.slice(0, 8))}</section>
@@ -167,10 +169,10 @@
     const lien = (c, t) => { const u = new URLSearchParams(); if (cleV) u.set("vendeur", cleV); if (c) u.set("cat", c); if (t !== "recent") u.set("tri", t); return "#/boutique" + (String(u) ? "?" + u : ""); };
     const nom = etat.categories.find(c => c.id === cat)?.name;
     const nomV = vend ? etat.boutiques[vend] : "";
-    return html`${cleV ? html`<div class="largeur bandeau-boutique">${vend ? html`<p>${logoBoutique(vend)} Vous êtes dans la boutique <b>${nomV}</b>. <a href="#/boutique">Voir toute la boutique EMarket</a></p>` : html`<p>Cette boutique n'existe plus ou le lien est incorrect. <a href="#/boutique">Voir toute la boutique EMarket</a></p>`}</div>` : ""}<div class="largeur catalogue">
+    return html`${cleV ? html`<div class="largeur bandeau-boutique">${vend ? html`<p>${logoBoutique(vend)} Vous êtes dans la boutique <b>${nomV}</b>. <a href="#/boutique">Voir toute la boutique EMarket</a></p>${etat.bios[vend] ? html`<p class="bio-b">${etat.bios[vend]}</p>` : ""}` : html`<p>Cette boutique n'existe plus ou le lien est incorrect. <a href="#/boutique">Voir toute la boutique EMarket</a></p>`}</div>` : ""}<div class="largeur catalogue">
       <aside aria-label="Filtrer"><h2>Rayons</h2>
         <a href="${lien(0, tri)}" class="${!cat ? "actif" : ""}">Tous les produits</a>
-        ${etat.categories.map(c => html`<a href="${lien(c.id, tri)}" class="${cat === c.id ? "actif" : ""}">${c.name}</a>`)}
+        ${etat.rayons.filter(c => !cleV || etat.produits.some(x => x.vendor_id === vend && x.category_id === c.id)).map(c => html`<a href="${lien(c.id, tri)}" class="${cat === c.id ? "actif" : ""}">${c.name}</a>`)}
       </aside>
       <section>
         <div class="titre"><div><h1>${mot ? "Résultats pour « " + mot + " »" : nom || (nomV ? "Boutique " + nomV : "") || (tri === "promo" ? "Articles en promotion" : "Tous les produits")}</h1><p>${l.length} article(s)</p></div>
@@ -245,7 +247,8 @@
       <li>Vous organisez la livraison avec la cliente et annoncez ses frais avant de livrer.</li>
       <li>Les coordonnées des clientes servent uniquement à traiter leurs commandes.</li>
       ${window.GRATUIT ? html`<li><b>Lancement : aucune commission jusqu'au ${window.GRATUIT.fin} inclus.</b> La règle ci-dessous s'applique aux articles livrés à partir du ${window.GRATUIT.debut}.</li>` : ""}
-      <li><b>Commission : ${C.COMMISSION} %</b> sur chaque article livré, calculée sur son prix, hors frais de livraison. Exemple : pour 15 000 F CFA vendus, la commission est de ${prix(Math.round(15000 * C.COMMISSION / 100))}.</li>
+      ${C.AFFICHER_TAUX ? html`<li><b>Commission : ${C.COMMISSION} %</b> sur chaque article livré, calculée sur son prix, hors frais de livraison. Exemple : pour 15 000 F CFA vendus, la commission est de ${prix(Math.round(15000 * C.COMMISSION / 100))}.</li>`
+        : html`<li><b>Commission :</b> une petite commission sera prélevée sur chaque article livré, calculée sur son prix, hors frais de livraison. Le taux sera annoncé aux vendeurs avant la fin de la période de lancement.</li>`}
       <li><b>Chaque lundi</b>, vous envoyez à la boutique le cumul des commissions de la semaine précédente (lundi au dimanche), par Wave ou Orange Money, au numéro communiqué par la boutique. Le montant figure dans votre espace, rubrique « Commissions ».</li>
       <li>Vous marquez chaque article « Livré » le jour de la remise.</li>
       <li>La boutique peut désactiver un compte qui ne respecte pas ces règles.</li></ol></section>
@@ -267,12 +270,15 @@
 
   let lienActivation = null;
   function activation(q) {
-    const jeton = q.get("token_hash"), type = q.get("type");
-    if (jeton && ["invite", "recovery"].includes(type)) {
+    const jeton = q.get("token_hash"), type = q.get("type"), cle = q.get("cle");
+    if (cle && /^[A-Za-z0-9_-]{20,64}$/.test(cle)) {
+      lienActivation = { jeton: cle, type: "cle" };
+      history.replaceState(null, "", "#/activer"); // le lien secret ne reste pas dans l'adresse
+    } else if (jeton && ["invite", "recovery"].includes(type)) { // anciens liens (1 h)
       lienActivation = { jeton, type };
       history.replaceState(null, "", "#/activer"); // le jeton ne reste pas dans l'adresse
     }
-    if (!lienActivation) return html`<div class="largeur vide"><h1>Lien incomplet</h1><p>Ouvrez le lien reçu par e-mail, ou demandez-en un nouveau à la boutique.</p><a class="bouton" href="#/espace">Espace vendeur</a></div>`;
+    if (!lienActivation) return html`<div class="largeur vide"><h1>Lien incomplet</h1><p>Ouvrez le lien reçu par e-mail ou par message, ou demandez-en un nouveau à la boutique.</p><a class="bouton" href="#/espace">Espace vendeur</a></div>`;
     return html`<div class="largeur vendre"><h1>Choisissez votre mot de passe</h1>
       <form data-form="activation" class="formulaire carte"><label>Mot de passe (10 caractères minimum)<input type="password" name="mdp" required minlength="10" autocomplete="new-password"></label>
         <label>Confirmer<input type="password" name="mdp2" required minlength="10" autocomplete="new-password"></label><button class="bouton grand">Activer mon compte</button></form></div>`;

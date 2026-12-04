@@ -98,7 +98,7 @@
       <div class="chiffres"><div class="fort"><span>${admin() ? "À recevoir maintenant" : "À verser maintenant"}</span><b>${prix(somme(dues))}</b></div>
         <div><span>Semaine en cours</span><b>${prix(somme(l.filter(s => !s.paye && enCours(s))))}</b></div>
         <div><span>${admin() ? "Déjà reçu" : "Déjà versé"}</span><b>${prix(somme(l.filter(s => s.paye)))}</b></div></div>
-      <p class="aide">${window.GRATUIT ? "Aucune commission jusqu'au " + window.GRATUIT.fin + " inclus. Ensuite : " : ""}${window.CONFIG.COMMISSION} % sur les articles livrés. Le cumul d'une semaine (lundi au dimanche) est à envoyer le lundi suivant.</p>
+      <p class="aide">${window.GRATUIT ? "Aucune commission jusqu'au " + window.GRATUIT.fin + " inclus. Ensuite : " : ""}${window.CONFIG.AFFICHER_TAUX ? window.CONFIG.COMMISSION + " % sur les articles livrés." : "une commission sur les articles livrés (le taux sera annoncé avant la fin du lancement)."} Le cumul d'une semaine (lundi au dimanche) est à envoyer le lundi suivant.</p>
       ${l.length ? html`<div class="tableau"><table><thead><tr><th>Semaine</th>${admin() ? html`<th>Vendeur</th>` : ""}<th>Ventes livrées</th><th>Commission</th><th>État</th></tr></thead><tbody>
         ${l.map(s => html`<tr><td>${jour(s.debut)} au ${jour(new Date(s.debut.getTime() + 6 * 864e5))}</td>${admin() ? html`<td>${nomVendeur(s.vendeur)}</td>` : ""}<td>${prix(s.ventes)}</td><td><b>${prix(s.montant)}</b></td>
           <td>${s.paye ? html`<span class="etiquette livree">Reçue</span>` : html`<span class="etiquette ${enCours(s) ? "confirmee" : "nouvelle"}">${enCours(s) ? "En cours" : "À verser"}</span> ${admin() ? html`<button class="bouton clair" data-action="commission-recue" data-ids="${s.ids.join(",")}">Marquer reçue</button>` : ""}`}</td></tr>`)}</tbody></table></div>`
@@ -187,6 +187,8 @@
         <div class="logo-compte">${/^(https:\/\/|data:image\/jpeg;)/.test(S.moi.logo || "") ? html`<img class="logo-b" src="${S.moi.logo}" alt="Logo actuel">` : html`<span class="logo-b initiale" aria-hidden="true">${String(S.moi.shop_name).trim().charAt(0).toUpperCase()}</span>`}
           <form data-form="logo" class="formulaire"><label>Choisir une photo<input type="file" name="fichier" accept="image/jpeg,image/png,image/webp" required></label><button class="bouton">Enregistrer la photo</button></form></div>
         ${S.moi.logo ? html`<div class="boutons"><button type="button" class="bouton clair" data-action="retirer-logo">Retirer la photo</button></div>` : ""}</div>
+      <div class="carte"><h2>Présentation de ma boutique</h2><p class="aide">Quelques mots pour vos clients (200 caractères). Pas de numéro de téléphone, de lien ni d'e-mail : les commandes passent par EMarket.</p>
+        <form data-form="bio" class="formulaire"><label>Présentation<textarea name="bio" rows="3" maxlength="200" placeholder="Ex. Huiles et soins naturels faits main à Dakar">${S.moi.bio || ""}</textarea></label><button class="bouton">Enregistrer</button></form></div>
       <div class="carte"><p><b>${S.moi.shop_name}</b><br>${S.moi.email}</p>
       <form data-form="motdepasse" class="formulaire"><label>Nouveau mot de passe (10 caractères minimum)<input type="password" name="mdp" required minlength="10" autocomplete="new-password"></label><label>Confirmer<input type="password" name="mdp2" required minlength="10" autocomplete="new-password"></label><button class="bouton">Changer le mot de passe</button></form></div>`
   };
@@ -206,7 +208,7 @@
     if (r?.demo) return dire(texte + " (démonstration : aucun e-mail)");
     if (r?.envoye) return dire(texte + " : e-mail envoyé");
     let n = String(tel || "").replace(/\D/g, ""); if (n.length === 9) n = "221" + n;
-    const message = r?.lien ? "Bonjour 👋 Ta demande est validée, bienvenue sur EMarket ! 🎉\n\nVoici ton lien d'accès personnel (à ouvrir rapidement, il expire) :\n👉 " + r.lien + "\n\nChoisis ton mot de passe, puis ajoute tes produits (jusqu'à 5 photos chacun). Si tu as une question, écris-moi ici. Merci"
+    const message = r?.lien ? "Bonjour 👋 Ta demande est validée, bienvenue sur EMarket ! 🎉\n\nVoici ton lien d'accès personnel (il ne sert qu'une fois : ouvre-le quand tu veux) :\n👉 " + r.lien + "\n\nChoisis ton mot de passe, puis ajoute tes produits (jusqu'à 5 photos chacun). Si tu as une question, écris-moi ici. Merci"
       : "Réponse à votre demande vendeur EMarket : elle n'a pas été retenue.";
     fenetre("E-mail non envoyé", html`<p>${texte}, mais l'e-mail n'est pas parti. Envoyez ce message à la personne (le lien est personnel).</p>
       ${r?.lien ? html`<div class="formulaire"><label>Lien personnel<input id="copie-lien" readonly value="${r.lien}"></label></div><div class="boutons"><button type="button" class="bouton" data-action="copier" data-cible="copie-lien">Copier le lien</button></div>` : ""}
@@ -467,6 +469,7 @@
       await DB.enregistrerCategorie(c, id);
       await agir(ranger(id, c.name, c.position), "Catégorie enregistrée");
     },
+    async bio(f) { await DB.definirBio(f.elements.bio.value); await naviguer(true); dire("Présentation enregistrée"); },
     async logo(f) {
       const fichier = f.elements.fichier.files[0]; if (!fichier) throw new Error("Choisissez une photo");
       await DB.definirLogo(await DB.envoyerPhoto(await preparerPhoto(fichier, 400), S.moi));
