@@ -2,9 +2,10 @@
    Tant que SUPABASE_URL est vide, l'application fonctionne en mode démonstration. */
 window.CONFIG = Object.freeze({
   NOM: "EMarket",
-  SLOGAN: "Le marché de nos vendeurs, à portée de main",
+  SLOGAN: "Toutes les boutiques, un seul endroit.",
   WHATSAPP: "+221781736565",            // numéro de la boutique, ex : "221771234567"
   VILLE: "Dakar, Sénégal",
+  AFFICHER_TAUX: true,
   COMMISSION: 2,          // % affiché ; le même taux est à régler dans supabase/schema.sql (taux_commission)
   DEBUT_COMMISSION: "2027-03-01",
   VAPID_PUBLIC_KEY: "BH4mU2D22ymXzQ4t8-HOo7T9Enz41p8eLvNf_dFgZPd3bkAUXfzLt_1KrSb9cmXk6My55zeclXR1rH0q1tkeB-w",
