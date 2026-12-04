@@ -7,7 +7,7 @@ window.CONFIG = Object.freeze({
   VILLE: "Dakar, Sénégal",
   COMMISSION: 10,          // % affiché ; le même taux est à régler dans supabase/schema.sql (taux_commission)
   DEBUT_COMMISSION: "2027-03-01",
- VAPID_PUBLIC_KEY: BH4mU2D22ymXzQ4t8-HOo7T9Enz41p8eLvNf_dFgZPd3bkAUXfzLt_1KrSb9cmXk6My55zeclXR1rH0q1tkeB-w  
+  VAPID_PUBLIC_KEY: "BH4mU2D22ymXzQ4t8-HOo7T9Enz41p8eLvNf_dFgZPd3bkAUXfzLt_1KrSb9cmXk6My55zeclXR1rH0q1tkeB-w",
   SUPABASE_URL: "https://zuqqajwxqwaflumrlhhs.supabase.co",        // ex : "https://xxxx.supabase.co"
   SUPABASE_KEY: "sb_publishable_SAMgR71l2iG7p3B5zpdbVg_t31kLruS"         // clé publique "publishable" ou "anon". JAMAIS "secret" ni "service_role" !
 });
