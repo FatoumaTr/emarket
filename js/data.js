@@ -99,6 +99,9 @@
       demandes: async () => ok(await sb.from("vendor_applications").select("*").order("created_at", { ascending: false }).limit(300)),
       decider: (id, action, motif) => fonction({ action, id, motif }),
       relancer: vendeur => fonction({ action: "relancer", vendeur }),
+      oubliVendeur: email => fonction({ action: "oubli", email }),
+      enregistrerPush: async a => { ok(await sb.rpc("enregistrer_push", { p_endpoint: a.endpoint, p_p256dh: a.keys.p256dh, p_auth: a.keys.auth })); },
+      retirerPush: async endpoint => { ok(await sb.rpc("retirer_push", { p_endpoint: endpoint })); },
       async activer(jeton, type, mdp) {
         if (type === "cle") { // nouveau lien : valable jusqu'au premier clic (fonction serveur « vendeurs »)
           const r = await fonction({ action: "activer", cle: jeton, mdp });
@@ -185,6 +188,9 @@
       moi,
       categories: async () => copie(db().categories).sort((a, b) => a.position - b.position),
       boutiques: async () => db().profiles.filter(p => p.active).map(p => ({ id: p.id, shop_name: p.shop_name, logo: p.logo || "", bio: p.bio || "" })),
+      oubliVendeur: async () => {},
+      enregistrerPush: async () => { throw new Error("Disponible après la connexion à Supabase"); },
+      retirerPush: async () => {},
       definirLogo: async url => { (await moi()).logo = url; sauver(); },
       definirBio: async t => {
         t = String(t).trim(); if (t.length > 200) throw new Error("Présentation trop longue (200 caractères maximum)");

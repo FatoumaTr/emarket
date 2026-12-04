@@ -28,6 +28,9 @@
           <button class="bouton grand">Se connecter</button>
         </form>
         ${DEMO ? html`<div class="essais"><p>Essayer la démonstration :</p><button class="bouton clair" data-action="essai" data-email="admin@demo.sn">Administrateur</button><button class="bouton clair" data-action="essai" data-email="awa@demo.sn">Vendeuse</button></div>` : ""}
+        <details class="oubli"><summary>Mot de passe oublié ?</summary>
+          <form data-form="oubli-vendeur" class="formulaire"><p class="aide">Saisissez l'e-mail de votre compte vendeur : nous vous envoyons un lien pour choisir un nouveau mot de passe.</p>
+            <label>Adresse e-mail<input type="email" name="email" required autocomplete="username"></label><button class="bouton clair">Recevoir un lien</button></form></details>
         <a href="#/vendre">Pas encore vendeur ? Faire une demande</a>
         <a href="#/">← Retour à la boutique</a></div></div>`);
   }
@@ -49,6 +52,25 @@
         <nav>${menu.map(m => html`<a href="#/espace/${m[0]}" class="${m[0] === S.onglet ? "actif" : ""}">${m[1]}${pastilles[m[0]] ? html` <b class="pastille">${pastilles[m[0]]}</b>` : ""}</a>`)}</nav>
         <a href="#/">Voir la boutique</a><button class="lien" data-action="deconnexion">Se déconnecter</button></aside>
       <section class="plan">${vues[S.onglet]()}</section></div>`);
+    if (S.onglet === "compte") majNotif();
+  }
+
+  /* ---- Notifications push (appareil actuel) ---- */
+  const cleVapid = () => String(window.CONFIG.VAPID_PUBLIC_KEY || "");
+  const pushPossible = () => !DEMO && !!cleVapid() && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const ios = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const installee = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const octets = b64 => { const p = "=".repeat((4 - b64.length % 4) % 4), r = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+  async function abonnement() { const r = await navigator.serviceWorker.ready; return r.pushManager.getSubscription(); }
+  async function majNotif() {
+    const t = $("#etat-notif"), on = $("#notif-activer"), off = $("#notif-desactiver"); if (!t) return;
+    on.hidden = off.hidden = true;
+    if (DEMO) { t.textContent = "Disponible quand la boutique sera connectée à Supabase."; return; }
+    if (!pushPossible()) { t.textContent = ios() && !installee() ? "Sur iPhone, installez d'abord l'application : Safari > Partager > « Sur l'écran d'accueil », puis ouvrez-la depuis l'icône." : "Les notifications ne sont pas disponibles sur ce navigateur."; return; }
+    if (Notification.permission === "denied") { t.textContent = "Les notifications sont bloquées pour ce site : autorisez-les dans les réglages du navigateur."; return; }
+    let s = null; try { s = await abonnement(); } catch (e) { console.error(e); }
+    t.textContent = s ? "✓ Activées sur cet appareil : vous serez averti dès qu'une commande arrive." : "Désactivées sur cet appareil.";
+    on.hidden = !!s; off.hidden = !s;
   }
 
   const vide = t => html`<p class="vide">${t}</p>`;
@@ -189,6 +211,9 @@
         ${S.moi.logo ? html`<div class="boutons"><button type="button" class="bouton clair" data-action="retirer-logo">Retirer la photo</button></div>` : ""}</div>
       <div class="carte"><h2>Présentation de ma boutique</h2><p class="aide">Quelques mots pour vos clients (200 caractères). Pas de numéro de téléphone, de lien ni d'e-mail : les commandes passent par EMarket.</p>
         <form data-form="bio" class="formulaire"><label>Présentation<textarea name="bio" rows="3" maxlength="200" placeholder="Ex. Huiles et soins naturels faits main à Dakar">${S.moi.bio || ""}</textarea></label><button class="bouton">Enregistrer</button></form></div>
+      <div class="carte"><h2>Notifications de commande</h2><p class="aide">Recevez une alerte sur ce téléphone ou cet ordinateur quand une commande arrive, même si l'application est fermée. À faire sur chaque appareil.</p>
+        <p id="etat-notif" class="note">Vérification…</p>
+        <div class="boutons"><button type="button" class="bouton" id="notif-activer" data-action="notif-activer" hidden>Activer les notifications</button><button type="button" class="bouton clair" id="notif-desactiver" data-action="notif-desactiver" hidden>Désactiver sur cet appareil</button></div></div>
       <div class="carte"><p><b>${S.moi.shop_name}</b><br>${S.moi.email}</p>
       <form data-form="motdepasse" class="formulaire"><label>Nouveau mot de passe (10 caractères minimum)<input type="password" name="mdp" required minlength="10" autocomplete="new-password"></label><label>Confirmer<input type="password" name="mdp2" required minlength="10" autocomplete="new-password"></label><button class="bouton">Changer le mot de passe</button></form></div>`
   };
@@ -335,6 +360,17 @@
           <p class="aide">Suppression définitive : l'article disparaît aussi des ventes, des commissions et de l'espace du vendeur${l.commission_paid_at ? ", alors que sa commission est déjà enregistrée comme reçue" : ""}.</p>
           <button class="bouton danger grand">Supprimer définitivement</button></form>`);
     },
+    "notif-activer": async () => {
+      if (!pushPossible()) return majNotif();
+      if (await Notification.requestPermission() !== "granted") { await majNotif(); return dire("Notifications refusées"); }
+      const r = await navigator.serviceWorker.ready;
+      const s = (await r.pushManager.getSubscription()) || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: octets(cleVapid()) });
+      await DB.enregistrerPush(s.toJSON()); await majNotif(); dire("Notifications activées");
+    },
+    "notif-desactiver": async () => {
+      const s = await abonnement(); if (s) { await DB.retirerPush(s.endpoint).catch(e => console.error(e)); await s.unsubscribe(); }
+      await majNotif(); dire("Notifications désactivées");
+    },
     "retirer-logo": async () => { await DB.definirLogo(""); await naviguer(true); dire("Photo retirée"); },
     copier: async el => {
       const c = document.getElementById(el.dataset.cible); if (!c) return;
@@ -412,6 +448,10 @@
     async suppression(f) {
       await DB.supprimerLigne(Number(f.dataset.id), !!f.elements.stock?.checked);
       $("#fenetre").close(); await agir(Promise.resolve(), "Commande supprimée");
+    },
+    async "oubli-vendeur"(f) {
+      await DB.oubliVendeur(f.elements.email.value.trim());
+      f.reset(); dire("Si cet e-mail est celui d'un vendeur, un lien vient d'être envoyé. Pensez à regarder les courriers indésirables.");
     },
     async connexion(f) {
       const attente = Math.ceil((bloqueJusque - Date.now()) / 1000);

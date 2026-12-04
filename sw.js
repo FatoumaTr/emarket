@@ -1,6 +1,6 @@
 /* Application installable : seuls les fichiers de l'application sont gardés hors ligne.
    Les données (produits, commandes, connexion) ne sont jamais mises en cache. */
-const CACHE = "emarket-v27";
+const CACHE = "emarket-v28";
 const FICHIERS = ["./", "index.html", "manifest.webmanifest", "css/style.css", "js/app.js", "js/config.js", "js/data.js", "js/garde.js", "js/espace.js", "js/installer.js", "js/vendor/supabase.js", "img/app-192.png", "img/app-512.png", "img/apple.png", "img/cat-accessoires.svg", "img/cat-alimentation.svg", "img/cat-autre.svg", "img/cat-beaute.svg", "img/cat-cosmetiques.svg", "img/cat-electronique.svg", "img/cat-enfants.svg", "img/cat-maison.svg", "img/cat-mode-femme.svg", "img/cat-mode-homme.svg", "img/icone.png", "img/logo-complet.png", "img/logo-horizontal.png", "img/masque-192.png", "img/masque-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(n => Promise.all(n.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())));
@@ -11,4 +11,19 @@ self.addEventListener("fetch", e => {
     if (r.ok) { const copie = r.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, copie))); }
     return r;
   }).catch(() => caches.match(e.request).then(r => r || Response.error())));
+});
+
+/* Notifications push : aucune donnée client, seulement un avertissement. */
+self.addEventListener("push", e => {
+  let d = {}; try { d = e.data.json(); } catch (x) { /* message vide */ }
+  e.waitUntil(self.registration.showNotification(String(d.titre || "EMarket").slice(0, 80), {
+    body: String(d.texte || "Ouvrez EMarket").slice(0, 200), icon: "img/app-192.png", badge: "img/app-192.png", tag: "commande", renotify: true }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const url = new URL("./#/espace/commandes", self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(l => {
+    const c = l.find(x => x.url.startsWith(self.registration.scope));
+    return c ? c.focus().then(() => c.navigate(url).catch(() => {})) : self.clients.openWindow(url);
+  }));
 });

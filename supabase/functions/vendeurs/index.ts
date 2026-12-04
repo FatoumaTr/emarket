@@ -127,6 +127,20 @@ export async function traiter(req: Request, { db, env, envoyer = fetch }: Deps):
       return repondre({ ok: true, email: p.email });
     }
 
+    if (d.action === "oubli") { // « mot de passe oublié » d'un vendeur : réponse toujours identique (on ne révèle pas qui est vendeur)
+      const reponse = () => repondre({ ok: true });
+      const email = ligne(d.email, 120).toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !site) return reponse();
+      const p: any = verifier(await db.from("profiles").select("id, email, shop_name, role, active").ilike("email", email.replace(/[\\%_]/g, (m) => "\\" + m)).maybeSingle());
+      if (!p || p.role !== "vendor" || !p.active) return reponse();
+      // au plus un lien toutes les 2 minutes par vendeur : pas d'inondation de sa boîte mail
+      const recent: any = verifier(await db.from("access_links").select("created_at").eq("user_id", p.id).gt("created_at", new Date(Date.now() - 120000).toISOString()).limit(1));
+      if (recent?.length) return reponse();
+      const { lien } = await lienAcces(p.email);
+      await courriel(p.email, "Votre nouveau mot de passe EMarket", texteAcces(p.shop_name, lien).replace("est prêt.", "est prêt (vous avez demandé un nouveau mot de passe)."));
+      return reponse();
+    }
+
     const admin = await administrateur();
 
     if (d.action === "accepter" || d.action === "refuser") {

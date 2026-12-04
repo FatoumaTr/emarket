@@ -182,3 +182,6 @@ dialog .titre{flex-wrap:nowrap;align-items:flex-start}
 .grille-boutiques{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px}
 .carte-boutique{display:grid;justify-items:center;gap:8px;padding:22px 14px;background:#fff;border:1px solid var(--trait);border-radius:22px;text-decoration:none;text-align:center;transition:transform .15s,box-shadow .15s}.carte-boutique:hover{transform:translateY(-3px);box-shadow:var(--ombre)}.carte-boutique .logo-b{width:88px;height:88px;font-size:2.2rem}.carte-boutique>span:not(.initiale){color:var(--gris);font-size:.87rem}
 .logo-compte{display:flex;gap:18px;align-items:center;flex-wrap:wrap}.logo-compte .logo-b{width:84px;height:84px;font-size:2rem}
+.bandeau-boutique .bio-b{display:block;margin-top:8px;color:var(--gris)}
+[hidden]{display:none!important}
+.oubli{margin:10px 0;text-align:left}.oubli summary{cursor:pointer;color:var(--marque,#b93808);font-weight:600}.oubli form{margin-top:10px}
