@@ -100,6 +100,9 @@
       decider: (id, action, motif) => fonction({ action, id, motif }),
       relancer: vendeur => fonction({ action: "relancer", vendeur }),
       oubliVendeur: email => fonction({ action: "oubli", email }),
+      changementsNom: async () => ok(await sb.from("name_changes").select("*").order("created_at", { ascending: false }).limit(100)),
+      demanderNom: async (nom, motif) => { ok(await sb.rpc("demander_changement_nom", { p_nom: nom, p_motif: motif })); },
+      deciderNom: async (id, accepter, motif) => { ok(await sb.rpc("decider_changement_nom", { p_id: id, p_accepter: accepter, p_motif: motif })); },
       enregistrerPush: async a => { ok(await sb.rpc("enregistrer_push", { p_endpoint: a.endpoint, p_p256dh: a.keys.p256dh, p_auth: a.keys.auth })); },
       retirerPush: async endpoint => { ok(await sb.rpc("retirer_push", { p_endpoint: endpoint })); },
       async activer(jeton, type, mdp) {
@@ -189,6 +192,30 @@
       categories: async () => copie(db().categories).sort((a, b) => a.position - b.position),
       boutiques: async () => db().profiles.filter(p => p.active).map(p => ({ id: p.id, shop_name: p.shop_name, logo: p.logo || "", bio: p.bio || "" })),
       oubliVendeur: async () => {},
+      changementsNom: async () => { const d = db(), me = await moi(); return copie((d.noms || []).filter(n => me?.role === "admin" || n.vendor_id === me?.id)); },
+      async demanderNom(nom, motif) {
+        const d = db(), me = await moi(); if (!me || me.role !== "vendor") throw new Error("Action non autorisée");
+        nom = String(nom).replace(/\s+/g, " ").trim(); motif = String(motif).trim(); d.noms = d.noms || [];
+        if (nom.length < 2 || nom.length > 60) throw new Error("Le nom doit contenir entre 2 et 60 caractères");
+        if (/(https?:\/\/|www\.|@|[0-9]([ .-]*[0-9]){7,})/i.test(nom)) throw new Error("Pas de numéro de téléphone, de lien ni d'e-mail dans le nom");
+        if (nom.toLowerCase() === me.shop_name.toLowerCase()) throw new Error("C'est déjà le nom de votre boutique");
+        if (motif.length < 10 || motif.length > 300) throw new Error("Expliquez le motif du changement (10 à 300 caractères)");
+        if (d.noms.some(n => n.vendor_id === me.id && n.status === "en_attente")) throw new Error("Une demande est déjà en cours d'examen");
+        if (d.noms.some(n => n.vendor_id === me.id && n.status === "acceptee" && Date.now() - new Date(n.decided_at) < 30 * 864e5)) throw new Error("Le nom a déjà été changé il y a moins de 30 jours");
+        if (d.profiles.some(p => p.id !== me.id && p.shop_name.toLowerCase() === nom.toLowerCase())) throw new Error("Ce nom est déjà pris par une autre boutique");
+        d.noms.unshift({ id: ++d.seq, vendor_id: me.id, old_name: me.shop_name, new_name: nom, reason: motif, status: "en_attente", admin_reason: "", created_at: new Date().toISOString(), decided_at: null });
+        sauver();
+      },
+      async deciderNom(id, accepter, motif) {
+        await administrateur(); const d = db(), n = (d.noms || []).find(x => x.id === id);
+        if (!n || n.status !== "en_attente") throw new Error("Cette demande a déjà été traitée");
+        motif = String(motif || "").trim();
+        if (accepter) {
+          if (d.profiles.some(p => p.id !== n.vendor_id && p.shop_name.toLowerCase() === n.new_name.toLowerCase())) throw new Error("Ce nom est maintenant pris par une autre boutique : refusez la demande");
+          d.profiles.find(p => p.id === n.vendor_id).shop_name = n.new_name;
+        } else if (motif.length < 3) throw new Error("Indiquez le motif du refus");
+        n.status = accepter ? "acceptee" : "refusee"; n.admin_reason = motif; n.decided_at = new Date().toISOString(); sauver();
+      },
       enregistrerPush: async () => { throw new Error("Disponible après la connexion à Supabase"); },
       retirerPush: async () => {},
       definirLogo: async url => { (await moi()).logo = url; sauver(); },

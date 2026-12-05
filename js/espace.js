@@ -44,8 +44,9 @@
     S.onglet = menu.some(m => m[0] === onglet) ? onglet : "tableau";
     [S.categories, S.produits, S.lignes] = await Promise.all([DB.categories(), DB.mesProduits(S.moi), DB.lignes(S.moi)]);
     [S.vendeurs, S.demandes, S.signalements] = admin() ? await Promise.all([DB.vendeurs(), DB.demandes(), DB.signalements()]) : [[S.moi], [], []];
+    S.noms = admin() || S.onglet === "compte" ? await DB.changementsNom() : [];
     if (S.onglet === "suivi") [S.suivi, S.historique] = await Promise.all([DB.suivi(), DB.historique()]);
-    const pastilles = { commandes: miennes().filter(l => l.status === "nouvelle").length, demandes: S.demandes.filter(d => d.status === "en_attente").length, signalements: S.signalements.length };
+    const pastilles = { commandes: miennes().filter(l => l.status === "nouvelle").length, demandes: S.demandes.filter(d => d.status === "en_attente").length + S.noms.filter(n => n.status === "en_attente").length, signalements: S.signalements.length };
     poser(zone, html`<div class="espace">
       <aside><a class="logo-carte" href="#/"><img src="img/logo-horizontal.png" alt="${window.CONFIG.NOM}"></a>
         <p class="qui"><b>${S.moi.shop_name}</b><span>${admin() ? "Administrateur" : "Vendeur"}</span></p>
@@ -135,11 +136,26 @@
       : !DEMO && !d.candidate_notified ? html`<p class="aide">Le candidat n'a pas reçu d'e-mail : contactez-le au ${d.phone}.</p>` : ""}
     <div class="boutons"><button class="supprimer-historique" data-action="suppr-demande" data-id="${d.id}">Supprimer de l'historique</button></div></article>`;
 
+  function carteNom() {
+    const attente = S.noms.find(n => n.status === "en_attente"), dernier = S.noms[0];
+    return html`<div class="carte"><h2>Nom de ma boutique</h2><p class="aide">Nom actuel : <b>${S.moi.shop_name}</b>. Pour éviter les abus, un changement doit être validé par la boutique EMarket, et ne peut se faire qu'une fois tous les 30 jours. Le lien de votre boutique change avec le nom : repartagez-le.</p>
+      ${attente ? html`<p class="note">Demande en cours d'examen : « ${attente.new_name} » (motif : ${attente.reason})</p>`
+      : html`${dernier && dernier.status === "refusee" ? html`<p class="motif">Dernière demande refusée (« ${dernier.new_name} ») : ${dernier.admin_reason}</p>` : ""}
+        <form data-form="nom" class="formulaire"><label>Nouveau nom<input name="nom" required minlength="2" maxlength="60"></label>
+          <label>Motif du changement (obligatoire)<textarea name="motif" required minlength="10" maxlength="300" rows="3" placeholder="Ex. Je change de marque, ou le nom actuel prête à confusion"></textarea></label><button class="bouton">Envoyer la demande</button></form>`}</div>`;
+  }
+  const ficheNom = n => html`<article class="commande-carte">
+    <header><span class="etiquette ${n.status === "en_attente" ? "nouvelle" : n.status === "acceptee" ? "livree" : "refusee"}">${{ en_attente: "En attente", acceptee: "Acceptée", refusee: "Refusée" }[n.status]}</span><time>${new Date(n.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</time></header>
+    <h3>${n.old_name} → ${n.new_name}</h3><p class="note">Motif : « ${n.reason} »</p>${n.admin_reason ? html`<p class="motif">Réponse : ${n.admin_reason}</p>` : ""}
+    ${n.status === "en_attente" ? html`<p class="aide">Si vous acceptez, le lien de la boutique change aussi : l'ancien lien déjà partagé ne marchera plus.</p><div class="boutons"><button class="bouton" data-action="nom-accepter" data-id="${n.id}">Accepter</button><button class="bouton clair" data-action="nom-refuser" data-id="${n.id}">Refuser</button></div>` : ""}</article>`;
+
   const vues = {
     commissions,
     demandes() {
       const attente = S.demandes.filter(d => d.status === "en_attente"), autres = S.demandes.filter(d => d.status !== "en_attente");
       return html`<div class="titre"><h1>Demandes vendeurs</h1><button class="bouton clair" data-action="actualiser">Actualiser</button></div>
+        ${S.noms.length ? html`<h2>Changements de nom</h2><div class="liste">${S.noms.map(ficheNom)}</div>` : ""}
+        <h2>Nouveaux vendeurs</h2>
         ${attente.length ? html`<div class="liste">${attente.map(fiche)}</div>` : vide("Aucune demande en attente.")}
         ${autres.length ? html`<h2>Déjà traitées</h2><div class="liste">${autres.map(fiche)}</div>` : ""}`;
     },
@@ -209,6 +225,7 @@
         <div class="logo-compte">${/^(https:\/\/|data:image\/jpeg;)/.test(S.moi.logo || "") ? html`<img class="logo-b" src="${S.moi.logo}" alt="Logo actuel">` : html`<span class="logo-b initiale" aria-hidden="true">${String(S.moi.shop_name).trim().charAt(0).toUpperCase()}</span>`}
           <form data-form="logo" class="formulaire"><label>Choisir une photo<input type="file" name="fichier" accept="image/jpeg,image/png,image/webp" required></label><button class="bouton">Enregistrer la photo</button></form></div>
         ${S.moi.logo ? html`<div class="boutons"><button type="button" class="bouton clair" data-action="retirer-logo">Retirer la photo</button></div>` : ""}</div>
+      ${admin() ? "" : carteNom()}
       <div class="carte"><h2>Présentation de ma boutique</h2><p class="aide">Quelques mots pour vos clients (200 caractères). Pas de numéro de téléphone, de lien ni d'e-mail : les commandes passent par EMarket.</p>
         <form data-form="bio" class="formulaire"><label>Présentation<textarea name="bio" rows="3" maxlength="200" placeholder="Ex. Huiles et soins naturels faits main à Dakar">${S.moi.bio || ""}</textarea></label><button class="bouton">Enregistrer</button></form></div>
       <div class="carte"><h2>Notifications de commande</h2><p class="aide">Recevez une alerte sur ce téléphone ou cet ordinateur quand une commande arrive, même si l'application est fermée. À faire sur chaque appareil.</p>
@@ -389,6 +406,8 @@
       try { await annoncer(await DB.decider(d.id, "accepter"), "Vendeur accepté", d.phone); } finally { el.disabled = false; }
     },
     refuser: el => fenetre("Refuser la demande", html`<form data-form="refus" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif envoyé au candidat (facultatif)<textarea name="motif" maxlength="300" rows="3"></textarea></label><button class="bouton">Confirmer le refus</button></form>`),
+    "nom-accepter": async el => { if (confirm("Accepter ce changement de nom ? Le lien de la boutique changera.")) await agir(DB.deciderNom(Number(el.dataset.id), true, ""), "Nom changé"); },
+    "nom-refuser": el => fenetre("Refuser le changement de nom", html`<form data-form="nom-refus" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif du refus (obligatoire, visible par le vendeur)<textarea name="motif" required minlength="3" maxlength="300" rows="3"></textarea></label><button class="bouton">Confirmer le refus</button></form>`),
     relancer: async el => { const v = S.vendeurs.find(x => x.id === el.dataset.id); await annoncer(await DB.relancer(v.id), "Lien créé", v.phone); },
     bloquer: el => fenetre("Bloquer le produit", html`<form data-form="blocage" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif affiché au vendeur<input name="motif" required minlength="3" maxlength="300"></label><button class="bouton">Bloquer</button></form>`),
     debloquer: el => agir(DB.moderer(Number(el.dataset.id), false, ""), "Produit débloqué : le vendeur peut le republier"),
@@ -499,6 +518,8 @@
       const r = await DB.decider(d.id, "refuser", f.elements.motif.value.trim());
       await annoncer(r, "Demande refusée", d.phone);
     },
+    nom: f => agir(DB.demanderNom(f.elements.nom.value, f.elements.motif.value), "Demande envoyée : la boutique va l'examiner"),
+    async "nom-refus"(f) { await DB.deciderNom(Number(f.dataset.id), false, f.elements.motif.value.trim()); $("#fenetre").close(); await naviguer(true); dire("Demande refusée"); },
     blocage: f => agir(DB.moderer(Number(f.dataset.id), true, f.elements.motif.value.trim()), "Produit bloqué"),
     vendeur: f => { const d = Object.fromEntries(new FormData(f)); return agir(DB.ajouterVendeur(d), "Vendeur ajouté"); },
     async categorie(f) {
