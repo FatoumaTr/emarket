@@ -73,7 +73,7 @@
     const detail = $("#rappel-detail"), bouton = $("#rappel-activer");
     if (!pushPossible()) {
       if (!(ios() && !installee())) return;
-      detail.textContent = "Pour recevoir les notifications sur iPhone, téléchargez d'abord l'application sur votre écran d'accueil, puis ouvrez-la depuis l'icône et activez-les ici.";
+      detail.textContent = "Pour recevoir les notifications, téléchargez d'abord l'application sur votre écran d'accueil, puis ouvrez-la depuis l'icône et activez-les ici.";
       bouton.hidden = true; $("#rappel-installer").hidden = false; c.hidden = false; return;
     }
     if (Notification.permission === "denied") return;
@@ -88,7 +88,7 @@
     if (DEMO) { t.textContent = "Disponible quand la boutique sera connectée à Supabase."; return; }
     if (!pushPossible()) {
       const aInstaller = ios() && !installee();
-      t.textContent = aInstaller ? "Pour recevoir les notifications sur iPhone, téléchargez d'abord l'application sur votre écran d'accueil, puis ouvrez-la depuis l'icône et revenez ici." : "Les notifications ne sont pas disponibles sur ce navigateur.";
+      t.textContent = aInstaller ? "Pour recevoir les notifications, téléchargez d'abord l'application sur votre écran d'accueil, puis ouvrez-la depuis l'icône et revenez ici." : "Les notifications ne sont pas disponibles sur ce navigateur.";
       $("#notif-installer").hidden = !aInstaller; return;
     }
     if (Notification.permission === "denied") { t.textContent = "Les notifications sont bloquées pour ce site : autorisez-les dans les réglages du navigateur."; return; }

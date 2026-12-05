@@ -238,11 +238,13 @@
     <h1>Devenir vendeur sur ${C.NOM}</h1>
     <section class="carte"><h2>À lire avant de répondre</h2><ol>
       <li>La boutique étudie chaque demande. Elle peut l'accepter ou la refuser.</li>
+      <li>Si votre demande est acceptée, vous recevez un lien d'activation par e-mail et sur WhatsApp. Ouvrez-le pour créer votre accès. Pensez à vérifier vos courriers indésirables.</li>
       <li>Une fois accepté, vous publiez vos produits librement. La boutique peut masquer ou supprimer un produit interdit ou signalé.</li>
-      <li>Tous les vendeurs ont les mêmes droits et les mêmes règles. Vous encaissez directement vos ventes, notamment à la livraison.</li>
+      <li>Tous les vendeurs ont les mêmes droits et les mêmes règles. Vous encaissez directement vos ventes, selon le moyen de paiement convenu avec la cliente.</li>
       <li>Vous vendez uniquement des produits autorisés, authentiques et dont l'état est clairement décrit.</li>
       <li>Vos photos, vos prix et vos stocks sont exacts et mis à jour par vous.</li>
       <li>Vous confirmez ou refusez chaque commande dans les 24 heures.</li>
+      <li>Pour recevoir les notifications de commande, téléchargez d'abord l'application, puis activez-les dans « Mon compte ».</li>
       <li>Un refus ou une annulation doit avoir un motif exact. Une fausse déclaration entraîne la désactivation du compte.</li>
       <li>Vous organisez la livraison avec la cliente et annoncez ses frais avant de livrer.</li>
       <li>Les coordonnées des clientes servent uniquement à traiter leurs commandes.</li>
