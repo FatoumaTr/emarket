@@ -54,6 +54,7 @@
         <a href="#/">Voir la boutique</a><button class="lien" data-action="deconnexion">Se déconnecter</button></aside>
       <section class="plan">${vues[S.onglet]()}</section></div>`);
     if (S.onglet === "compte") majNotif();
+    if (S.onglet === "tableau") majRappel();
   }
 
   /* ---- Notifications push (appareil actuel) ---- */
@@ -63,11 +64,33 @@
   const installee = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   const octets = b64 => { const p = "=".repeat((4 - b64.length % 4) % 4), r = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); };
   async function abonnement() { const r = await navigator.serviceWorker.ready; return r.pushManager.getSubscription(); }
+  /* Rappel sur le tableau de bord : proposé tant que les notifications ne sont pas activées ici (masqué 7 jours après « Plus tard »). */
+  const rappelMasque = () => { try { return Date.now() - Number(localStorage.getItem("rappel-notif") || 0) < 7 * 864e5; } catch (e) { return false; } };
+  async function majRappel() {
+    const c = $("#rappel-notif"); if (!c) return;
+    c.hidden = true;
+    if (DEMO || !cleVapid() || rappelMasque() || !("serviceWorker" in navigator)) return;
+    const detail = $("#rappel-detail"), bouton = $("#rappel-activer");
+    if (!pushPossible()) {
+      if (!(ios() && !installee())) return;
+      detail.textContent = "Pour recevoir les notifications sur iPhone, téléchargez d'abord l'application sur votre écran d'accueil, puis ouvrez-la depuis l'icône et activez-les ici.";
+      bouton.hidden = true; $("#rappel-installer").hidden = false; c.hidden = false; return;
+    }
+    if (Notification.permission === "denied") return;
+    let sub = null; try { sub = await abonnement(); } catch (e) { return; }
+    if (sub) return;
+    detail.textContent = "Un message sur ce téléphone dès qu'une commande arrive, même si l'application est fermée.";
+    bouton.hidden = false; $("#rappel-installer").hidden = true; c.hidden = false;
+  }
   async function majNotif() {
     const t = $("#etat-notif"), on = $("#notif-activer"), off = $("#notif-desactiver"); if (!t) return;
-    on.hidden = off.hidden = true;
+    on.hidden = off.hidden = true; $("#notif-installer").hidden = true;
     if (DEMO) { t.textContent = "Disponible quand la boutique sera connectée à Supabase."; return; }
-    if (!pushPossible()) { t.textContent = ios() && !installee() ? "Sur iPhone, installez d'abord l'application : Safari > Partager > « Sur l'écran d'accueil », puis ouvrez-la depuis l'icône." : "Les notifications ne sont pas disponibles sur ce navigateur."; return; }
+    if (!pushPossible()) {
+      const aInstaller = ios() && !installee();
+      t.textContent = aInstaller ? "Pour recevoir les notifications sur iPhone, téléchargez d'abord l'application sur votre écran d'accueil, puis ouvrez-la depuis l'icône et revenez ici." : "Les notifications ne sont pas disponibles sur ce navigateur.";
+      $("#notif-installer").hidden = !aInstaller; return;
+    }
     if (Notification.permission === "denied") { t.textContent = "Les notifications sont bloquées pour ce site : autorisez-les dans les réglages du navigateur."; return; }
     let s = null; try { s = await abonnement(); } catch (e) { console.error(e); }
     t.textContent = s ? "✓ Activées sur cet appareil : vous serez averti dès qu'une commande arrive." : "Désactivées sur cet appareil.";
@@ -173,6 +196,8 @@
       const ventes = mes.filter(l => l.status === "livree").reduce((t, l) => t + l.unit_price * l.quantity, 0);
       const bas = produits.filter(p => p.stock <= 3);
       return html`<h1>Bonjour, ${S.moi.shop_name}</h1>
+        <div class="carte rappel" id="rappel-notif" hidden><p id="rappel-texte"><b>🔔 Soyez averti à chaque commande</b><br><span id="rappel-detail"></span></p>
+          <div class="boutons"><button type="button" class="bouton" id="rappel-activer" data-action="notif-activer">Activer les notifications</button><button type="button" class="bouton" id="rappel-installer" data-action="installer" hidden>Télécharger l'application</button><button type="button" class="bouton clair" data-action="rappel-plus-tard">Plus tard</button></div></div>
         <div class="chiffres"><div class="fort"><span>Nouvelles commandes</span><b>${n("nouvelle")}</b></div><div><span>À livrer</span><b>${n("confirmee")}</b></div><div><span>Produits</span><b>${produits.length}</b></div><div><span>En rupture</span><b>${produits.filter(p => !p.stock).length}</b></div><div><span>Ventes livrées</span><b>${prix(ventes)}</b></div><div><span>Livré, non payé</span><b>${prix(mes.filter(l => l.status === "livree" && !paye(l)).reduce((t, l) => t + l.unit_price * l.quantity, 0))}</b></div></div>
         <h2>Meilleures ventes</h2>${meilleures()}
         <h2>À traiter</h2>${n("nouvelle") ? html`<div class="liste">${mes.filter(l => l.status === "nouvelle").slice(0, 4).map(commande)}</div>` : vide("Aucune nouvelle commande.")}
@@ -237,7 +262,7 @@
         <form data-form="bio" class="formulaire"><label>Présentation<textarea name="bio" rows="3" maxlength="200" placeholder="Ex. Huiles et soins naturels faits main à Dakar">${S.moi.bio || ""}</textarea></label><button class="bouton">Enregistrer</button></form></div>
       <div class="carte"><h2>Notifications de commande</h2><p class="aide">Recevez une alerte sur ce téléphone ou cet ordinateur quand une commande arrive, même si l'application est fermée. À faire sur chaque appareil.</p>
         <p id="etat-notif" class="note">Vérification…</p>
-        <div class="boutons"><button type="button" class="bouton" id="notif-activer" data-action="notif-activer" hidden>Activer les notifications</button><button type="button" class="bouton clair" id="notif-desactiver" data-action="notif-desactiver" hidden>Désactiver sur cet appareil</button></div></div>
+        <div class="boutons"><button type="button" class="bouton" id="notif-activer" data-action="notif-activer" hidden>Activer les notifications</button><button type="button" class="bouton clair" id="notif-desactiver" data-action="notif-desactiver" hidden>Désactiver sur cet appareil</button><button type="button" class="bouton" id="notif-installer" data-action="installer" hidden>Télécharger l'application</button></div></div>
       <div class="carte"><p><b>${S.moi.shop_name}</b><br>${S.moi.email}</p>
       <form data-form="motdepasse" class="formulaire"><label>Nouveau mot de passe (10 caractères minimum)<input type="password" name="mdp" required minlength="10" autocomplete="new-password"></label><label>Confirmer<input type="password" name="mdp2" required minlength="10" autocomplete="new-password"></label><button class="bouton">Changer le mot de passe</button></form></div>`
   };
@@ -393,8 +418,9 @@
       if (await Notification.requestPermission() !== "granted") { await majNotif(); return dire("Notifications refusées"); }
       const r = await navigator.serviceWorker.ready;
       const s = (await r.pushManager.getSubscription()) || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: octets(cleVapid()) });
-      await DB.enregistrerPush(s.toJSON()); await majNotif(); dire("Notifications activées");
+      await DB.enregistrerPush(s.toJSON()); await majNotif(); await majRappel(); dire("Notifications activées");
     },
+    "rappel-plus-tard": () => { try { localStorage.setItem("rappel-notif", String(Date.now())); } catch (e) { /* tant pis */ } const c = $("#rappel-notif"); if (c) c.hidden = true; },
     "notif-desactiver": async () => {
       const s = await abonnement(); if (s) { await DB.retirerPush(s.endpoint).catch(e => console.error(e)); await s.unsubscribe(); }
       await majNotif(); dire("Notifications désactivées");

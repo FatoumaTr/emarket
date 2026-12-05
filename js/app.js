@@ -265,6 +265,7 @@
       <label class="piege" aria-hidden="true">Ne pas remplir<input name="bot-field" tabindex="-1" autocomplete="off"></label>
       <label class="case"><input type="checkbox" name="accord" value="oui" required> J'ai lu et j'accepte les règles ci-dessus</label>
       <p class="aide">Vos réponses sont enregistrées et envoyées à la boutique pour étudier votre demande.</p>
+      <p class="aide">Si votre demande est acceptée, vous recevrez <b>un e-mail</b> et <b>un message sur votre numéro</b> (WhatsApp ou SMS). Pensez à vérifier vos courriers indésirables.</p>
       <button class="bouton grand">Envoyer ma demande</button>
     </form></div>`;
 
@@ -392,7 +393,7 @@
       const reponses = new FormData(f), categories = reponses.getAll("categorie");
       if (!categories.length) throw new Error("Cochez au moins une catégorie");
       await DB.demanderVendeur({ ...Object.fromEntries(reponses), categorie: categories.join(", ") });
-      poser($("#contenu"), html`<div class="largeur vide merci"><span class="coche">✓</span><h1>Demande envoyée</h1><p>La boutique vous répondra après lecture de vos réponses. Surveillez votre e-mail, y compris les spams.</p>${DEMO ? html`<p class="aide">Démonstration : la demande est visible dans l'espace administrateur, aucun e-mail n'est envoyé.</p>` : ""}<a class="bouton" href="#/">Retour à l'accueil</a></div>`);
+      poser($("#contenu"), html`<div class="largeur vide merci"><span class="coche">✓</span><h1>Demande envoyée</h1><p>La boutique vous répondra après lecture de vos réponses. Si vous êtes accepté, vous recevrez un e-mail et un message sur votre numéro (WhatsApp ou SMS). Surveillez aussi vos courriers indésirables.</p>${DEMO ? html`<p class="aide">Démonstration : la demande est visible dans l'espace administrateur, aucun e-mail n'est envoyé.</p>` : ""}<a class="bouton" href="#/">Retour à l'accueil</a></div>`);
       window.scrollTo(0, 0);
     },
     async activation(f) {
