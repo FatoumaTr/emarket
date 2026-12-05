@@ -67,6 +67,37 @@ drop trigger if exists commande_notif on public.orders;
 create trigger commande_notif after update of total on public.orders
   for each row when (old.total = 0 and new.total > 0) execute function public.notifier_commande();
 
+
+-- ---------- Alertes administrateur : nouvelle demande de vendeur, demande de changement de nom ----------
+create or replace function public.notifier_admin()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare v_url text; v_secret text;
+begin
+  select valeur into v_url from public.notif_config where cle = 'url';
+  select valeur into v_secret from public.notif_config where cle = 'secret';
+  if v_url is null or v_secret is null or char_length(v_secret) < 16 then return new; end if;
+  perform net.http_post(url := v_url,
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-notif-secret', v_secret),
+    body := jsonb_build_object('type', tg_argv[0], 'vendeurs', '[]'::jsonb), timeout_milliseconds := 3000);
+  return new;
+exception when others then
+  return new;
+end $$;
+revoke all on function public.notifier_admin() from public, anon, authenticated;
+
+do $$ begin
+  if to_regclass('public.vendor_applications') is not null then
+    drop trigger if exists demande_notif on public.vendor_applications;
+    create trigger demande_notif after insert on public.vendor_applications
+      for each row execute function public.notifier_admin('demande');
+  end if;
+  if to_regclass('public.name_changes') is not null then
+    drop trigger if exists nom_notif on public.name_changes;
+    create trigger nom_notif after insert on public.name_changes
+      for each row execute function public.notifier_admin('nom');
+  end if;
+end $$;
+
 notify pgrst, 'reload schema';
 
 -- NE METTEZ PAS le mot secret dans ce fichier (il est publié sur GitHub). Il se règle à part, directement dans le SQL Editor :
@@ -78,4 +109,5 @@ notify pgrst, 'reload schema';
 select to_regclass('public.push_subscriptions') is not null as table_push,
        to_regprocedure('public.enregistrer_push(text,text,text)') is not null as fonction_push,
        exists(select 1 from pg_trigger where tgname = 'commande_notif') as declencheur,
+       exists(select 1 from pg_trigger where tgname = 'demande_notif') as alerte_demandes,
        exists(select 1 from public.notif_config where cle = 'secret') as secret_regle;

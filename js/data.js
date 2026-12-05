@@ -100,6 +100,7 @@
       decider: (id, action, motif) => fonction({ action, id, motif }),
       relancer: vendeur => fonction({ action: "relancer", vendeur }),
       oubliVendeur: email => fonction({ action: "oubli", email }),
+      renommerBoutique: async nom => { ok(await sb.rpc("renommer_ma_boutique", { p_nom: nom })); },
       changementsNom: async () => ok(await sb.from("name_changes").select("*").order("created_at", { ascending: false }).limit(100)),
       demanderNom: async (nom, motif) => { ok(await sb.rpc("demander_changement_nom", { p_nom: nom, p_motif: motif })); },
       deciderNom: async (id, accepter, motif) => { ok(await sb.rpc("decider_changement_nom", { p_id: id, p_accepter: accepter, p_motif: motif })); },
@@ -192,6 +193,13 @@
       categories: async () => copie(db().categories).sort((a, b) => a.position - b.position),
       boutiques: async () => db().profiles.filter(p => p.active).map(p => ({ id: p.id, shop_name: p.shop_name, logo: p.logo || "", bio: p.bio || "" })),
       oubliVendeur: async () => {},
+      async renommerBoutique(nom) {
+        await administrateur(); const d = db(), me = await moi(); nom = String(nom).replace(/\s+/g, " ").trim();
+        if (nom.length < 2 || nom.length > 60) throw new Error("Le nom doit contenir entre 2 et 60 caractères");
+        if (/(https?:\/\/|www\.|@|[0-9]([ .-]*[0-9]){7,})/i.test(nom)) throw new Error("Pas de numéro de téléphone, de lien ni d'e-mail dans le nom");
+        if (d.profiles.some(p => p.id !== me.id && p.shop_name.toLowerCase() === nom.toLowerCase())) throw new Error("Ce nom est déjà pris par une autre boutique");
+        me.shop_name = nom; sauver();
+      },
       changementsNom: async () => { const d = db(), me = await moi(); return copie((d.noms || []).filter(n => me?.role === "admin" || n.vendor_id === me?.id)); },
       async demanderNom(nom, motif) {
         const d = db(), me = await moi(); if (!me || me.role !== "vendor") throw new Error("Action non autorisée");

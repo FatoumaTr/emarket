@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   const { $, html, brut, poser, prix, photo, dire, actions, formulaires, naviguer } = window.UI;
-  const S = { moi: null, produits: [], lignes: [], categories: [], vendeurs: [], filtre: "toutes", onglet: "", demandes: [], signalements: [], vue: "miennes", suivi: [], historique: [] };
+  const S = { moi: null, produits: [], lignes: [], categories: [], vendeurs: [], filtre: "toutes", onglet: "", demandes: [], signalements: [], vue: "miennes", pv: "moi", suivi: [], historique: [] };
   const NOMS = { nouvelle: "Nouvelle", confirmee: "Confirmée", refusee: "Refusée", livree: "Livrée", annulee: "Annulée" };
   const MOTIFS = {
     refusee: ["Produit plus disponible", "Livraison impossible à cette adresse", "Client injoignable", "Commande fausse ou en double"],
@@ -136,6 +136,8 @@
       : !DEMO && !d.candidate_notified ? html`<p class="aide">Le candidat n'a pas reçu d'e-mail : contactez-le au ${d.phone}.</p>` : ""}
     <div class="boutons"><button class="supprimer-historique" data-action="suppr-demande" data-id="${d.id}">Supprimer de l'historique</button></div></article>`;
 
+  const carteNomAdmin = () => html`<div class="carte"><h2>Nom de ma boutique</h2><p class="aide">Nom actuel : <b>${S.moi.shop_name}</b>. En tant qu'administratrice, vous le changez directement, sans validation. Le lien de votre boutique change avec le nom : repartagez-le.</p>
+    <form data-form="nom-admin" class="formulaire"><label>Nouveau nom<input name="nom" required minlength="2" maxlength="60"></label><button class="bouton">Changer le nom</button></form></div>`;
   function carteNom() {
     const attente = S.noms.find(n => n.status === "en_attente"), dernier = S.noms[0];
     return html`<div class="carte"><h2>Nom de ma boutique</h2><p class="aide">Nom actuel : <b>${S.moi.shop_name}</b>. Pour éviter les abus, un changement doit être validé par la boutique EMarket, et ne peut se faire qu'une fois tous les 30 jours. Le lien de votre boutique change avec le nom : repartagez-le.</p>
@@ -184,10 +186,15 @@
         <p class="aide">${ailleurs ? "Rien à faire ici : chaque vendeur traite ses commandes. Cette liste sert à suivre l'activité ou à supprimer un essai." : "Le stock diminue quand vous confirmez une commande, et revient si vous l'annulez. La livraison et le paiement se suivent séparément."}</p>
         ${l.length ? html`<div class="liste">${l.map(commande)}</div>` : vide("Aucune commande dans cette liste.")}`;
     },
-    produits: () => html`<div class="titre"><h1>Produits et stocks</h1><button class="bouton" data-action="produit">+ Ajouter un produit</button></div>
-      ${S.produits.length ? html`<div class="outils"><input type="search" id="cherche-produit" placeholder="Chercher dans les produits" aria-label="Chercher dans les produits">
+    produits() {
+      /* L'administratrice voit d'abord ses propres produits ; la liste déroulante permet de consulter ceux d'un vendeur ou de tous. */
+      const adm = admin(), liste = adm ? S.produits.filter(p => S.pv === "tous" || p.vendor_id === (S.pv === "moi" ? S.moi.id : S.pv)) : S.produits;
+      const boutiques = adm ? S.vendeurs.filter(v => v.id !== S.moi.id && S.produits.some(p => p.vendor_id === v.id)) : [];
+      return html`<div class="titre"><h1>Produits et stocks</h1><button class="bouton" data-action="produit">+ Ajouter un produit</button></div>
+      ${S.produits.length ? html`<div class="outils">${adm ? html`<select id="boutique-produit" aria-label="Choisir la boutique"><option value="moi" ${S.pv === "moi" ? brut("selected") : ""}>Mes produits</option><option value="tous" ${S.pv === "tous" ? brut("selected") : ""}>Tous les vendeurs</option>${boutiques.map(v => html`<option value="${v.id}" ${S.pv === v.id ? brut("selected") : ""}>${v.shop_name} (${S.produits.filter(p => p.vendor_id === v.id).length})</option>`)}</select>` : ""}<input type="search" id="cherche-produit" placeholder="Chercher dans les produits" aria-label="Chercher dans les produits">
         <select id="etat-produit" aria-label="Filtrer par état"><option value="">Tous les états</option><option value="rupture">En rupture</option><option value="faible">Stock faible (1 à 3)</option><option value="masque">Masqués</option><option value="bloque">Bloqués</option></select></div>
-        ${tableauProduits(S.produits)}` : vide("Ajoutez votre premier produit.")}`,
+        ${liste.length ? tableauProduits(liste) : vide("Aucun produit ici. Choisissez un vendeur dans la liste pour voir les siens.")}` : vide("Ajoutez votre premier produit.")}`;
+    },
     vendeurs: () => html`<h1>Vendeurs</h1>
       <div class="carte"><h2>Ajouter un vendeur</h2>
         <p class="aide">Les inscriptions se traitent dans « Demandes ». Ce formulaire reste utile pour un compte déjà créé dans Supabase (Authentication, Users).</p>
@@ -225,7 +232,7 @@
         <div class="logo-compte">${/^(https:\/\/|data:image\/jpeg;)/.test(S.moi.logo || "") ? html`<img class="logo-b" src="${S.moi.logo}" alt="Logo actuel">` : html`<span class="logo-b initiale" aria-hidden="true">${String(S.moi.shop_name).trim().charAt(0).toUpperCase()}</span>`}
           <form data-form="logo" class="formulaire"><label>Choisir une photo<input type="file" name="fichier" accept="image/jpeg,image/png,image/webp" required></label><button class="bouton">Enregistrer la photo</button></form></div>
         ${S.moi.logo ? html`<div class="boutons"><button type="button" class="bouton clair" data-action="retirer-logo">Retirer la photo</button></div>` : ""}</div>
-      ${admin() ? "" : carteNom()}
+      ${admin() ? carteNomAdmin() : carteNom()}
       <div class="carte"><h2>Présentation de ma boutique</h2><p class="aide">Quelques mots pour vos clients (200 caractères). Pas de numéro de téléphone, de lien ni d'e-mail : les commandes passent par EMarket.</p>
         <form data-form="bio" class="formulaire"><label>Présentation<textarea name="bio" rows="3" maxlength="200" placeholder="Ex. Huiles et soins naturels faits main à Dakar">${S.moi.bio || ""}</textarea></label><button class="bouton">Enregistrer</button></form></div>
       <div class="carte"><h2>Notifications de commande</h2><p class="aide">Recevez une alerte sur ce téléphone ou cet ordinateur quand une commande arrive, même si l'application est fermée. À faire sur chaque appareil.</p>
@@ -317,6 +324,10 @@
   }
   document.addEventListener("input", e => majPromo(e.target.closest('[data-form="produit"]')));
 
+  document.addEventListener("change", async e => {
+    if (e.target.id !== "boutique-produit") return;
+    S.pv = e.target.value; await naviguer(true);
+  });
   document.addEventListener("input", e => {
     if (!["cherche-produit", "etat-produit"].includes(e.target.id)) return;
     const mot = $("#cherche-produit").value.trim().toLowerCase(), etat = $("#etat-produit").value;
@@ -518,6 +529,7 @@
       const r = await DB.decider(d.id, "refuser", f.elements.motif.value.trim());
       await annoncer(r, "Demande refusée", d.phone);
     },
+    "nom-admin": f => agir(DB.renommerBoutique(f.elements.nom.value), "Nom changé"),
     nom: f => agir(DB.demanderNom(f.elements.nom.value, f.elements.motif.value), "Demande envoyée : la boutique va l'examiner"),
     async "nom-refus"(f) { await DB.deciderNom(Number(f.dataset.id), false, f.elements.motif.value.trim()); $("#fenetre").close(); await naviguer(true); dire("Demande refusée"); },
     blocage: f => agir(DB.moderer(Number(f.dataset.id), true, f.elements.motif.value.trim()), "Produit bloqué"),

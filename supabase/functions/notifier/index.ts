@@ -22,13 +22,14 @@ export async function traiter(req: Request, { db, env, pousser }: Deps): Promise
   if (secret.length < 16 || !egal(req.headers.get("x-notif-secret") ?? "", secret)) return rep({ erreur: "Non autorisé" }, 401);
   let d: any;
   try { const t = await req.text(); if (t.length > 4000) return rep({ erreur: "Trop long" }, 413); d = JSON.parse(t); } catch { return rep({ erreur: "Illisible" }, 400); }
+  const type = d.type === "demande" || d.type === "nom" ? d.type : "commande"; // « demande » : nouveau vendeur ; « nom » : changement de nom ; ces deux-là ne concernent que l'administrateur
   const vendeurs: string[] = Array.isArray(d.vendeurs) ? [...new Set<string>(d.vendeurs.filter((v: unknown) => typeof v === "string" && UUID.test(v)))].slice(0, 50) : [];
 
   try {
     const a = await db.from("profiles").select("id").eq("role", "admin").eq("active", true);
     if (a.error) throw a.error;
     const admins: string[] = (a.data ?? []).map((x: any) => x.id);
-    const v = vendeurs.length ? await db.from("profiles").select("id").eq("role", "vendor").eq("active", true).in("id", vendeurs) : { data: [], error: null };
+    const v = type === "commande" && vendeurs.length ? await db.from("profiles").select("id").eq("role", "vendor").eq("active", true).in("id", vendeurs) : { data: [], error: null };
     if (v.error) throw v.error;
     const vendeursActifs = new Set<string>((v.data ?? []).map((x: any) => x.id));
     const cibles = [...new Set([...vendeursActifs, ...admins])];
@@ -38,7 +39,9 @@ export async function traiter(req: Request, { db, env, pousser }: Deps): Promise
     let envoyes = 0; const morts: number[] = [];
     await Promise.all((s.data ?? []).map(async (ab: Abonne) => {
       const pourVendeur = vendeursActifs.has(ab.user_id);
-      const charge = JSON.stringify(pourVendeur
+      const charge = JSON.stringify(type === "demande" ? { titre: "Nouvelle demande de vendeur", texte: "Une personne veut devenir vendeur sur EMarket." }
+        : type === "nom" ? { titre: "Changement de nom", texte: "Un vendeur demande à changer le nom de sa boutique." }
+        : pourVendeur
         ? { titre: "Nouvelle commande 🛍️", texte: "Vous avez une commande à traiter sur EMarket." }
         : { titre: "Nouvelle commande 🛍️", texte: "Une commande vient d'arriver sur EMarket." });
       try { await pousser(ab, charge); envoyes++; }

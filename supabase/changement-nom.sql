@@ -70,8 +70,34 @@ end $$;
 
 revoke all on function public.demander_changement_nom(text, text), public.decider_changement_nom(bigint, boolean, text) from public, anon;
 grant execute on function public.demander_changement_nom(text, text), public.decider_changement_nom(bigint, boolean, text) to authenticated;
+
+-- L'administrateur change directement le nom de SA boutique (sans validation)
+create or replace function public.renommer_ma_boutique(p_nom text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_nom text := btrim(regexp_replace(coalesce(p_nom, ''), '\s+', ' ', 'g'));
+begin
+  if not public.is_admin() then raise exception 'Action non autorisée'; end if;
+  if char_length(v_nom) not between 2 and 60 then raise exception 'Le nom doit contenir entre 2 et 60 caractères'; end if;
+  if v_nom ~* '(https?://|www\.|@|[0-9]([ .-]*[0-9]){7,})' then raise exception 'Pas de numéro de téléphone, de lien ni d''e-mail dans le nom'; end if;
+  if exists(select 1 from public.profiles where id <> auth.uid() and lower(btrim(shop_name)) = lower(v_nom))
+     or exists(select 1 from public.name_changes where status = 'en_attente' and lower(new_name) = lower(v_nom)) then
+    raise exception 'Ce nom est déjà pris par une autre boutique';
+  end if;
+  update public.profiles set shop_name = v_nom where id = auth.uid();
+end $$;
+revoke all on function public.renommer_ma_boutique(text) from public, anon;
+grant execute on function public.renommer_ma_boutique(text) to authenticated;
+-- Alerte push à l'administrateur (si les notifications sont installées : voir notifications-push.sql)
+do $$ begin
+  if to_regprocedure('public.notifier_admin()') is not null then
+    drop trigger if exists nom_notif on public.name_changes;
+    create trigger nom_notif after insert on public.name_changes
+      for each row execute function public.notifier_admin('nom');
+  end if;
+end $$;
 notify pgrst, 'reload schema';
 
 select to_regclass('public.name_changes') is not null as table_noms,
        to_regprocedure('public.demander_changement_nom(text,text)') is not null as fonction_demande,
-       to_regprocedure('public.decider_changement_nom(bigint,boolean,text)') is not null as fonction_decision;
+       to_regprocedure('public.decider_changement_nom(bigint,boolean,text)') is not null as fonction_decision,
+       to_regprocedure('public.renommer_ma_boutique(text)') is not null as fonction_admin;
