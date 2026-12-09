@@ -216,6 +216,7 @@
       const adm = admin(), liste = adm ? S.produits.filter(p => S.pv === "tous" || p.vendor_id === (S.pv === "moi" ? S.moi.id : S.pv)) : S.produits;
       const boutiques = adm ? S.vendeurs.filter(v => v.id !== S.moi.id && S.produits.some(p => p.vendor_id === v.id)) : [];
       return html`<div class="titre"><h1>Produits et stocks</h1><button class="bouton" data-action="produit">+ Ajouter un produit</button></div>
+      ${S.produits.length ? html`<p class="aide">Astuce : le bouton « Partager » prépare une image prête pour votre statut WhatsApp, Instagram ou TikTok, avec le prix et le lien pour commander.</p>` : ""}
       ${S.produits.length ? html`<div class="outils">${adm ? html`<select id="boutique-produit" aria-label="Choisir la boutique"><option value="moi" ${S.pv === "moi" ? brut("selected") : ""}>Mes produits</option><option value="tous" ${S.pv === "tous" ? brut("selected") : ""}>Tous les vendeurs</option>${boutiques.map(v => html`<option value="${v.id}" ${S.pv === v.id ? brut("selected") : ""}>${v.shop_name} (${S.produits.filter(p => p.vendor_id === v.id).length})</option>`)}</select>` : ""}<input type="search" id="cherche-produit" placeholder="Chercher dans les produits" aria-label="Chercher dans les produits">
         <select id="etat-produit" aria-label="Filtrer par état"><option value="">Tous les états</option><option value="rupture">En rupture</option><option value="faible">Stock faible (1 à 3)</option><option value="masque">Masqués</option><option value="bloque">Bloqués</option></select></div>
         ${liste.length ? tableauProduits(liste) : vide("Aucun produit ici. Choisissez un vendeur dans la liste pour voir les siens.")}` : vide("Ajoutez votre premier produit.")}`;
@@ -267,11 +268,71 @@
       <form data-form="motdepasse" class="formulaire"><label>Nouveau mot de passe (10 caractères minimum)<input type="password" name="mdp" required minlength="10" autocomplete="new-password"></label><label>Confirmer<input type="password" name="mdp2" required minlength="10" autocomplete="new-password"></label><button class="bouton">Changer le mot de passe</button></form></div>`
   };
 
+  /* Partage d'un produit : une image (photo, prix, lien) à publier sur le statut WhatsApp, Instagram, TikTok… */
+  const lienProduit = p => location.origin + location.pathname + "#/produit/" + p.id;
+  const legendeProduit = (p, avecDescription) => [p.name,
+    p.old_price > p.price ? "En promotion : " + prix(p.price) + " au lieu de " + prix(p.old_price) : prix(p.price),
+    "Boutique : " + S.moi.shop_name,
+    ...(avecDescription && p.description ? ["", String(p.description).trim().slice(0, 300)] : []),
+    "", "Commander ici 👉 " + lienProduit(p)].join("\n");
+  const chargerImage = src => new Promise((ok, ko) => {
+    const i = new Image(); if (!/^(data:|img\/)/.test(src)) i.crossOrigin = "anonymous";
+    i.onload = () => ok(i); i.onerror = () => ko(new Error("Photo illisible")); i.src = src;
+  });
+  const arrondi = (x, a, b, w, h, r) => { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); };
+  function lignesTexte(x, texte, largeur, max) {
+    const out = []; let l = "";
+    for (const m of String(texte).replace(/\s+/g, " ").trim().split(" ")) {
+      const t = l ? l + " " + m : m;
+      if (!l || x.measureText(t).width <= largeur) l = t; else { out.push(l); l = m; }
+    }
+    if (l) out.push(l);
+    if (out.length > max) { out.length = max; let d = out[max - 1]; while (d.length > 1 && x.measureText(d + "…").width > largeur) d = d.slice(0, -1); out[max - 1] = d.trimEnd() + "…"; }
+    return out;
+  }
+  async function afficheProduit(p, o) {
+    const carre = o.format === "carre", W = 1080, H = carre ? 1080 : 1920, c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const x = c.getContext("2d"), police = "Figtree, 'Segoe UI', Roboto, Arial, sans-serif";
+    try { await Promise.all([document.fonts.load("800 60px Figtree"), document.fonts.load("600 40px Figtree")]); } catch { /* police de secours */ }
+    const [img, logo] = await Promise.all([chargerImage(photo(o.photo)), chargerImage("img/logo-complet.png").catch(() => null)]);
+    const promo = p.old_price > p.price, orange = "#ff8a00";
+    x.fillStyle = "#161616"; x.fillRect(0, 0, W, H); x.textBaseline = "top";
+    const bx = carre ? 0 : 40, by = carre ? 0 : 200, bw = carre ? W : 1000, bh = carre ? (o.description ? 470 : 520) : (o.description ? 900 : 1000);
+    x.save(); if (carre) { x.beginPath(); x.rect(bx, by, bw, bh); x.clip(); } else { arrondi(x, bx, by, bw, bh, 48); x.clip(); }
+    x.fillStyle = "#fff"; x.fillRect(bx, by, bw, bh);
+    const iw = img.naturalWidth || 400, ih = img.naturalHeight || 400, r = Math.max(bw / iw, bh / ih);
+    x.drawImage(img, bx + (bw - iw * r) / 2, by + (bh - ih * r) / 2, iw * r, ih * r);
+    x.restore();
+    // logo EMarket
+    const lw = carre ? 210 : 300, lh = carre ? 96 : 140, lx = carre ? 24 : 40, ly = carre ? 24 : 36;
+    x.fillStyle = "#fff"; arrondi(x, lx, ly, lw, lh, 28); x.fill();
+    if (logo) { const h = lh - 20, w = h * (logo.naturalWidth || 755) / (logo.naturalHeight || 520); x.drawImage(logo, lx + (lw - w) / 2, ly + 10, w, h); }
+    if (!carre) { x.fillStyle = "#fff"; x.textAlign = "right"; x.font = "800 46px " + police; x.fillText(S.moi.shop_name, W - 40, 82, 640); x.textAlign = "left"; }
+    if (promo) { x.fillStyle = orange; const px = carre ? W - 254 : bx + 24, py = carre ? 24 : by + 24; arrondi(x, px, py, 230, 80, 40); x.fill(); x.fillStyle = "#161616"; x.textAlign = "center"; x.font = "800 48px " + police; x.fillText("PROMO", px + 115, py + 17); x.textAlign = "left"; }
+    // texte
+    let y = by + bh + (carre ? 50 : 80);
+    const nom = carre ? 60 : 74; x.font = "800 " + nom + "px " + police; x.fillStyle = "#fff";
+    for (const l of lignesTexte(x, p.name, 1000, 2)) { x.fillText(l, 40, y, 1000); y += Math.round(nom * 1.15); }
+    y += carre ? 14 : 20;
+    const gros = carre ? 92 : 116; x.font = "800 " + gros + "px " + police; x.fillStyle = orange;
+    const texteprix = prix(p.price); x.fillText(texteprix, 40, y, 1000);
+    if (promo) { const w = Math.min(1000, x.measureText(texteprix).width), pt = carre ? 40 : 50; x.font = "600 " + pt + "px " + police; x.fillStyle = "#b8b8b8"; const a = prix(p.old_price), ax = 40 + w + 28, ay = y + gros - pt - 16; x.fillText(a, ax, ay, 1040 - ax); const aw = Math.min(1040 - ax, x.measureText(a).width); x.fillRect(ax, ay + pt * .52, aw, 4); }
+    y += Math.round(gros * 1.1) + (carre ? 16 : 24);
+    if (o.description && p.description) { const t = carre ? 36 : 44; x.font = "500 " + t + "px " + police; x.fillStyle = "#d8d8d8"; for (const l of lignesTexte(x, p.description, 1000, carre ? 2 : 3)) { x.fillText(l, 40, y, 1000); y += Math.round(t * 1.3); } }
+    // bandeau du bas
+    const bb = carre ? 130 : 190; x.fillStyle = orange; x.fillRect(0, H - bb, W, bb); x.fillStyle = "#161616"; x.textAlign = "center";
+    x.font = "800 " + (carre ? 48 : 62) + "px " + police; x.fillText("Commandez sur EMarket", W / 2, H - bb + (carre ? 18 : 34), 1000);
+    x.font = "600 " + (carre ? 34 : 40) + "px " + police;
+    x.fillText((carre ? S.moi.shop_name + " · " : "") + location.host + location.pathname.replace(/\/$/, ""), W / 2, H - bb + (carre ? 80 : 112), 1000);
+    return c;
+  }
+
   const tableauProduits = l => html`<div class="tableau"><table><thead><tr><th></th><th>Produit</th><th>Prix</th><th>Stock</th><th>Actions</th></tr></thead><tbody>
     ${l.map(p => html`<tr data-nom="${p.name.toLowerCase()}" data-etat="${!p.stock ? "rupture" : p.stock <= 3 ? "faible" : ""} ${p.published ? "" : "masque"} ${p.blocked ? "bloque" : ""}"><td><img src="${photo(p.image)}" alt=""></td>
       <td><b>${p.name}</b><br><small>${p.blocked ? "Bloqué : " + p.blocked_reason : p.published ? "En ligne" : "Masqué"}${admin() ? " · " + nomVendeur(p.vendor_id) : ""}</small></td><td>${prix(p.price)}</td>
       <td><form data-form="stock" data-id="${p.id}" class="stock-form"><input type="number" name="stock" value="${p.stock}" min="0" max="100000" required aria-label="Stock de ${p.name}" class="${p.stock <= 3 ? "faible" : ""}"><button class="bouton clair">OK</button></form></td>
-      <td><button class="bouton clair" data-action="produit" data-id="${p.id}">Modifier</button> <button class="bouton danger" data-action="suppr-produit" data-id="${p.id}">Supprimer</button> ${admin() && p.vendor_id !== S.moi.id ? boutonModeration(p) : ""}</td></tr>`)}</tbody></table></div>`;
+      <td>${p.vendor_id === S.moi.id && p.published && !p.blocked ? html`<button class="bouton" data-action="partager" data-id="${p.id}">Partager</button> ` : ""}<button class="bouton clair" data-action="produit" data-id="${p.id}">Modifier</button> <button class="bouton danger" data-action="suppr-produit" data-id="${p.id}">Supprimer</button> ${admin() && p.vendor_id !== S.moi.id ? boutonModeration(p) : ""}</td></tr>`)}</tbody></table></div>`;
 
   const boutonModeration = p => p.blocked ? html`<button class="bouton clair" data-action="debloquer" data-id="${p.id}">Débloquer</button>`
     : html`<button class="bouton danger" data-action="bloquer" data-id="${p.id}">Bloquer</button>`;
@@ -482,6 +543,52 @@
         <label>Sans photo, utiliser un dessin<select name="image">${c.image && !c.image.startsWith("img/") ? html`<option value="${c.image}" selected>garder ma photo actuelle</option>` : ""}${images.map(i => html`<option value="img/cat-${i}.svg" ${c.image === "img/cat-" + i + ".svg" ? brut("selected") : ""}>${i.replace("-", " ")}</option>`)}</select></label>
         <label>Position (les autres se décalent automatiquement)<input type="number" name="position" required min="1" max="${S.categories.length + (c.id ? 0 : 1)}" value="${c.id ? S.categories.findIndex(x => x.id === c.id) + 1 : S.categories.length + 1}"></label>
         <button class="bouton grand">Enregistrer</button></form>`);
+    }
+  });
+
+  Object.assign(actions, {
+    partager: el => {
+      const p = S.produits.find(x => x.id === Number(el.dataset.id)); if (!p) return;
+      const photos = [p.image, ...(p.images || [])].filter(Boolean);
+      fenetre("Partager ce produit", html`<p class="aide"><b>${p.name}</b> : publiez cette image sur votre statut WhatsApp, Instagram, TikTok ou Facebook. Vos clients voient la photo et le prix, puis touchent le lien pour commander.</p>
+        <div class="formulaire partage">
+          <label>Format<select name="format"><option value="statut">Statut (vertical)</option><option value="carre">Carré (Facebook, Instagram)</option></select></label>
+          ${photos.length > 1 ? html`<label>Photo<select name="photo">${photos.map((_, i) => html`<option value="${i}">Photo ${i + 1}${i ? "" : " (principale)"}</option>`)}</select></label>` : ""}
+          ${p.description ? html`<label class="case"><input type="checkbox" name="desc"> Ajouter la description sur l'image</label>` : ""}
+          <div class="apercu-affiche" id="apercu-affiche" aria-live="polite">Préparation…</div>
+          <div class="boutons"><button type="button" class="bouton" id="aff-partager" hidden>Partager l'image</button><button type="button" class="bouton clair" id="aff-telecharger">Télécharger l'image</button></div>
+          <label>Légende à coller avec l'image (le lien devient cliquable)<textarea id="copie-legende" readonly rows="6"></textarea></label>
+          <div class="boutons"><button type="button" class="bouton clair" data-action="copier" data-cible="copie-legende">Copier la légende</button></div>
+          <p class="aide">Sur WhatsApp : touchez « Partager l'image », choisissez WhatsApp puis « Mon statut » si le choix apparaît. Sinon, téléchargez l'image, ajoutez-la depuis votre galerie et collez la légende.</p>
+        </div>`);
+      const z = document.getElementById("fenetre"), f = z.querySelector(".partage"), zone = z.querySelector("#apercu-affiche");
+      const champ = n => f.querySelector("[name=" + n + "]");
+      const nomFichier = "emarket-" + (p.name.normalize("NFD").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 40) || "produit") + ".jpg";
+      let blob = null, tour = 0;
+      const refaire = async () => {
+        const mien = ++tour; blob = null; zone.textContent = "Préparation…";
+        const o = { format: champ("format").value, photo: photos[Number(champ("photo")?.value || 0)], description: !!champ("desc")?.checked };
+        z.querySelector("#copie-legende").value = legendeProduit(p, o.description);
+        try {
+          const c = await afficheProduit(p, o);
+          const b = await new Promise((ok, ko) => { try { c.toBlob(x => x ? ok(x) : ko(new Error("vide")), "image/jpeg", .92); } catch (e) { ko(e); } });
+          if (mien !== tour) return; blob = b; zone.replaceChildren(c);
+        } catch (e) { if (mien === tour) zone.textContent = "Image impossible à préparer ici. Copiez la légende ci-dessous et envoyez la photo du produit depuis votre téléphone."; console.error(e); }
+      };
+      f.addEventListener("change", refaire);
+      const peut = typeof File === "function" && navigator.canShare && navigator.canShare({ files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] });
+      const bp = z.querySelector("#aff-partager"); bp.hidden = !peut;
+      bp.addEventListener("click", async () => {
+        if (!blob) return dire("L'image n'est pas prête");
+        const d = { files: [new File([blob], nomFichier, { type: "image/jpeg" })], text: z.querySelector("#copie-legende").value };
+        try { await navigator.share(d); } catch (e) { if (e.name !== "AbortError") dire("Partage impossible : téléchargez l'image"); }
+      });
+      z.querySelector("#aff-telecharger").addEventListener("click", () => {
+        if (!blob) return dire("L'image n'est pas prête");
+        const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nomFichier; document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000); dire("Image téléchargée : ajoutez-la à votre statut depuis la galerie");
+      });
+      refaire();
     }
   });
 
