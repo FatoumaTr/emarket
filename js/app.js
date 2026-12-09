@@ -1,7 +1,7 @@
 /* Boutique : accueil, catalogue, fiche produit, panier et commande. */
 (function () {
   "use strict";
-  const C = window.CONFIG;
+  const C = window.CONFIG, PC = window.PAYS_CONFIG || {};
   const $ = (s, r = document) => r.querySelector(s);
 
   /* Tout texte venant de la base est échappé avant affichage (protection XSS). */
@@ -22,11 +22,24 @@
     });
     champ.after(b);
   })).observe(document.body, { childList: true, subtree: true });
-  const prix = n => Number(n).toLocaleString("fr-FR") + " F CFA";
+  const unPays = code => (PC.PAYS || []).find(x => x.code === code) || (PC.PAYS || [])[0] || { code: "SN", nom: "Sénégal", drapeau: "🇸🇳", devise: "XOF", indicatif: "221" };
+  const lieu = id => (etat.lieux && etat.lieux[id]) || {};
+  const deviseDe = id => unPays(lieu(id).pays).devise;
+  const devise = id => (PC.DEVISES || {})[deviseDe(id)] || "F CFA";
+  /* Numéro prêt pour WhatsApp (chiffres seulement, avec l'indicatif). Sans « + », on suppose le pays de la boutique. */
+  const numeroWa = (tel, code) => {
+    const pays = unPays(code); let n = String(tel || "").trim();
+    if (n.startsWith("+")) return n.replace(/\D/g, "");
+    n = n.replace(/\D/g, "");
+    if (n.startsWith("00")) return n.slice(2);
+    if (n.startsWith(pays.indicatif) && n.length >= pays.indicatif.length + 8) return n;
+    return pays.indicatif + n.replace(/^0+/, "");
+  };
+  const prix = (n, id) => Number(n).toLocaleString("fr-FR") + " " + ((PC.DEVISES || {})[deviseDe(id)] || "F CFA");
   const photo = u => /^(img\/|https:\/\/|data:image\/(jpeg|png|webp);)/.test(u || "") ? u : "img/cat-autre.svg";
 
   const numeroBoutique = String(C.WHATSAPP || "").replace(/[^0-9]/g, "");
-  const etat = { categories: [], boutiques: {}, logos: {}, bios: {}, rayons: [], produits: [], panier: lirePanier() };
+  const etat = { categories: [], boutiques: {}, lieux: {}, logos: {}, bios: {}, rayons: [], produits: [], panier: lirePanier() };
 
   function lirePanier() {
     try {
@@ -41,6 +54,7 @@
   }
   const articles = () => etat.panier.map(a => ({ ...a, p: etat.produits.find(p => p.id === a.id) })).filter(a => a.p);
   const total = () => articles().reduce((s, a) => s + a.p.price * a.qty, 0);
+  const vendeurPanier = () => articles()[0]?.p.vendor_id;
 
   let minuterie;
   function dire(texte, erreur) {
@@ -55,6 +69,7 @@
     const [c, b, p] = await Promise.all([DB.categories(), DB.boutiques(), DB.catalogue()]);
     etat.categories = c;
     etat.boutiques = Object.fromEntries(b.map(x => [x.id, x.shop_name]));
+    etat.lieux = Object.fromEntries(b.map(x => [x.id, { pays: x.country || "SN", region: x.region || "", ville: x.city || "" }]));
     etat.logos = Object.fromEntries(b.map(x => [x.id, x.logo || ""]));
     etat.bios = Object.fromEntries(b.map(x => [x.id, x.bio || ""]));
     etat.produits = p.filter(x => etat.boutiques[x.vendor_id]);
@@ -105,7 +120,7 @@
       <div class="infos">
         <p class="vendeur">${etat.boutiques[p.vendor_id]}</p>
         <h3><a href="#/produit/${p.id}">${p.name}</a></h3>
-        <p class="prix"><strong>${prix(p.price)}</strong>${remise ? html`<s>${prix(p.old_price)}</s>` : ""}</p>
+        <p class="prix"><strong>${prix(p.price, p.vendor_id)}</strong>${remise ? html`<s>${prix(p.old_price, p.vendor_id)}</s>` : ""}</p>
         ${p.stock > 0 ? html`<button class="bouton plein" data-action="ajouter" data-id="${p.id}">Ajouter au panier</button>`
           : html`<button class="bouton plein" disabled>Rupture de stock</button>`}
       </div></article>`;
@@ -143,18 +158,36 @@
     ? html`<img class="logo-b" src="${etat.logos[id]}" alt="">`
     : html`<span class="logo-b initiale" aria-hidden="true">${String(etat.boutiques[id] || "?").trim().charAt(0).toUpperCase()}</span>`;
 
+  const champRegion = code => code === "SN"
+    ? html`Région<select name="region" required><option value="">Choisir la région</option>${(PC.REGIONS_SN || []).map(r => html`<option>${r}</option>`)}</select>`
+    : html`Région, province ou État<input name="region" required maxlength="60" placeholder="Ex. Bamako, Québec…">`;
+  const sansAccent = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  const texteLieu = id => { const l = lieu(id), p = unPays(l.pays); return [l.ville, l.region && sansAccent(l.region) !== sansAccent(l.ville) ? l.region : "", p.nom].filter(Boolean).join(", "); };
   function boutiques(q) {
-    const mot = (q.get("q") || "").slice(0, 60);
-    const norme = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-    const liste = Object.keys(etat.boutiques)
-      .map(id => ({ id, nom: etat.boutiques[id], n: etat.produits.filter(p => p.vendor_id === id).length }))
-      .filter(b => b.n > 0 && (!mot || norme(b.nom).includes(norme(mot))))
-      .sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom));
+    const mot = (q.get("q") || "").slice(0, 60), paysC = (q.get("pays") || "").slice(0, 3), regC = (q.get("region") || "").slice(0, 60), vilC = (q.get("ville") || "").slice(0, 60);
+    const base = Object.keys(etat.boutiques)
+      .map(id => ({ id, nom: etat.boutiques[id], n: etat.produits.filter(p => p.vendor_id === id).length, ...lieu(id) }))
+      .filter(b => b.n > 0 && (!mot || sansAccent(b.nom).includes(sansAccent(mot))));
+    /* Les listes ne montrent que ce qui existe : pays, puis régions de ce pays, puis villes de cette région. */
+    const uniques = (liste, cle, aff) => { const m = new Map(); liste.forEach(b => { const k = sansAccent(b[cle] || ""); if (!k) return; const e = m.get(k) || { cle: b[cle], n: 0 }; e.n++; m.set(k, e); }); return [...m.values()].sort((a, b) => b.n - a.n || String(a.cle).localeCompare(b.cle)); };
+    const pays = uniques(base, "pays");
+    const dansPays = paysC ? base.filter(b => b.pays === paysC) : base;
+    const regions = paysC ? uniques(dansPays, "region") : [];
+    const dansRegion = regC ? dansPays.filter(b => sansAccent(b.region) === sansAccent(regC)) : dansPays;
+    const villes = regC ? uniques(dansRegion, "ville") : [];
+    const liste = (vilC ? dansRegion.filter(b => sansAccent(b.ville) === sansAccent(vilC)) : dansRegion).sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom));
+    const lien = o => { const u = new URLSearchParams(); const v = { q: mot, ...o }; Object.entries(v).forEach(([k, x]) => { if (x) u.set(k, x); }); const t = String(u); return "#/boutiques" + (t ? "?" + t : ""); };
+    const option = (val, txt, actif) => html`<option value="${val}" ${actif ? brut("selected") : ""}>${txt}</option>`;
+    const choix = (nom, tous, items, courant, cle) => html`<select class="lieu" name="${nom}" aria-label="${nom}" data-change="lieu">${option("", tous, !courant)}${items.map(x => option(cle(x), x.cle ? (x.nom || x.cle) + " (" + x.n + ")" : "", courant && sansAccent(courant) === sansAccent(cle(x))))}</select>`;
     return html`<div class="largeur liste-boutiques">
       <div class="titre"><div><h1>Boutiques</h1><p>${liste.length} boutique(s)</p></div>
         <form class="recherche" role="search" data-form="recherche-boutique"><input type="search" name="q" value="${mot}" placeholder="Chercher une boutique…" aria-label="Chercher une boutique" maxlength="60"><button class="bouton">Chercher</button></form></div>
-      ${liste.length ? html`<div class="grille-boutiques">${liste.map(b => html`<a class="carte-boutique" href="#/boutique?vendeur=${window.cleBoutique(b.id, b.nom)}">${logoBoutique(b.id)}<b>${b.nom}</b><span>${b.n} produit${b.n > 1 ? "s" : ""}</span></a>`)}</div>`
-        : html`<div class="vide"><h3>Aucune boutique trouvée</h3><p>Essayez un autre nom.</p><a class="bouton" href="#/boutiques">Voir toutes les boutiques</a></div>`}
+      ${pays.length > 1 || paysC ? html`<div class="filtre-lieu" data-q="${mot}">
+        ${choix("pays", "Tous les pays", pays.map(x => ({ ...x, nom: unPays(x.cle).nom })), paysC, x => x.cle)}
+        ${regions.length ? choix("region", "Toutes les régions", regions, regC, x => x.cle) : ""}
+        ${villes.length ? choix("ville", "Toutes les villes", villes, vilC, x => x.cle) : ""}</div>` : ""}
+      ${liste.length ? html`<div class="grille-boutiques">${liste.map(b => html`<a class="carte-boutique" href="#/boutique?vendeur=${window.cleBoutique(b.id, b.nom)}">${logoBoutique(b.id)}<b>${b.nom}</b><span>${unPays(b.pays).drapeau} ${texteLieu(b.id)}</span><span>${b.n} produit${b.n > 1 ? "s" : ""}</span></a>`)}</div>`
+        : html`<div class="vide"><h3>Aucune boutique trouvée</h3><p>Essayez un autre lieu ou un autre nom.</p><a class="bouton" href="#/boutiques">Voir toutes les boutiques</a></div>`}
     </div>`;
   }
 
@@ -169,7 +202,7 @@
     const lien = (c, t) => { const u = new URLSearchParams(); if (cleV) u.set("vendeur", cleV); if (c) u.set("cat", c); if (t !== "recent") u.set("tri", t); return "#/boutique" + (String(u) ? "?" + u : ""); };
     const nom = etat.categories.find(c => c.id === cat)?.name;
     const nomV = vend ? etat.boutiques[vend] : "";
-    return html`${cleV ? html`<div class="largeur bandeau-boutique">${vend ? html`<p>${logoBoutique(vend)} Vous êtes dans la boutique <b>${nomV}</b>. <a href="#/boutique">Voir toute la boutique EMarket</a></p>${etat.bios[vend] ? html`<p class="bio-b">${etat.bios[vend]}</p>` : ""}` : html`<p>Cette boutique n'existe plus ou le lien est incorrect. <a href="#/boutique">Voir toute la boutique EMarket</a></p>`}</div>` : ""}<div class="largeur catalogue">
+    return html`${cleV ? html`<div class="largeur bandeau-boutique">${vend ? html`<p>${logoBoutique(vend)} Vous êtes dans la boutique <b>${nomV}</b> (${unPays(lieu(vend).pays).drapeau} ${texteLieu(vend)}). <a href="#/boutique">Voir toute la boutique EMarket</a></p>${etat.bios[vend] ? html`<p class="bio-b">${etat.bios[vend]}</p>` : ""}` : html`<p>Cette boutique n'existe plus ou le lien est incorrect. <a href="#/boutique">Voir toute la boutique EMarket</a></p>`}</div>` : ""}<div class="largeur catalogue">
       <aside aria-label="Filtrer"><h2>Rayons</h2>
         <a href="${lien(0, tri)}" class="${!cat ? "actif" : ""}">Tous les produits</a>
         ${etat.rayons.filter(c => !cleV || etat.produits.some(x => x.vendor_id === vend && x.category_id === c.id)).map(c => html`<a href="${lien(c.id, tri)}" class="${cat === c.id ? "actif" : ""}">${c.name}</a>`)}
@@ -195,7 +228,7 @@
         <div class="galerie"><img class="grande" src="${photo(vues[0])}" alt="${p.name}">
           ${vues.length > 1 ? html`<div class="miniatures">${vues.map((u, i) => html`<button type="button" class="${i ? "" : "actif"}" data-action="voir-photo" data-src="${photo(u)}" aria-label="Voir la photo ${i + 1}"><img src="${photo(u)}" alt=""></button>`)}</div>` : ""}</div>
         <div><p class="vendeur">Vendu par <a href="#/boutique?vendeur=${window.cleBoutique(p.vendor_id, etat.boutiques[p.vendor_id])}">${etat.boutiques[p.vendor_id]}</a></p><h1>${p.name}</h1>
-          <p class="prix gros"><strong>${prix(p.price)}</strong>${p.old_price > p.price ? html`<s>${prix(p.old_price)}</s><em class="promo-pastille">−${Math.round((1 - p.price / p.old_price) * 100)} %</em>` : ""}</p>
+          <p class="prix gros"><strong>${prix(p.price, p.vendor_id)}</strong>${p.old_price > p.price ? html`<s>${prix(p.old_price, p.vendor_id)}</s><em class="promo-pastille">−${Math.round((1 - p.price / p.old_price) * 100)} %</em>` : ""}</p>
           <p class="stock ${p.stock > 5 ? "ok" : p.stock ? "bas" : "non"}">${p.stock > 5 ? "En stock" : p.stock ? "Plus que " + p.stock + " en stock" : "Rupture de stock"}</p>
           <p class="description">${p.description}</p>
           ${p.stock > 0 ? html`<button class="bouton grand" data-action="ajouter" data-id="${p.id}">Ajouter au panier</button>` : ""}
@@ -212,19 +245,19 @@
       <section><h1>Finaliser ma commande</h1>
         <form data-form="commande" class="formulaire">
           <label>Prénom et nom<input name="nom" required minlength="2" maxlength="80" autocomplete="name"></label>
-          <label>Téléphone / WhatsApp<input name="tel" type="tel" required minlength="9" maxlength="20" autocomplete="tel" placeholder="77 123 45 67"></label>
+          <label>Téléphone / WhatsApp<input name="tel" type="tel" required minlength="9" maxlength="20" autocomplete="tel" placeholder="${unPays(lieu(vendeurPanier()).pays).code === "SN" ? "77 123 45 67" : "+" + unPays(lieu(vendeurPanier()).pays).indicatif + " …"}"></label>${unPays(lieu(vendeurPanier()).pays).code === "SN" ? "" : html`<p class="aide">Boutique : ${unPays(lieu(vendeurPanier()).pays).nom}. Si votre numéro est d'un autre pays, écrivez + puis l'indicatif de votre pays.</p>`}
           <label>Adresse de livraison<input name="adresse" required minlength="5" maxlength="200" autocomplete="street-address" placeholder="Quartier, rue, repère"></label>
           <label>Message au vendeur (facultatif)<textarea name="note" maxlength="300" rows="3"></textarea></label>
           <label class="piege" aria-hidden="true">Ne pas remplir<input name="site" tabindex="-1" autocomplete="off"></label>
           <p class="aide">Vos coordonnées sont transmises uniquement à la boutique et aux vendeurs de vos articles.</p>
-          <button class="bouton grand">Valider la commande · ${prix(total())}</button>
+          <button class="bouton grand">Valider la commande · ${prix(total(), vendeurPanier())}</button>
         </form></section>
-      <aside class="resume"><h2>Mon panier</h2>${lignesPanier()}<p class="total"><span>Total</span><strong>${prix(total())}</strong></p><p class="aide">Paiement à la livraison. Les frais de livraison sont à convenir avec le vendeur.</p></aside>
+      <aside class="resume"><h2>Mon panier</h2>${lignesPanier()}<p class="total"><span>Total</span><strong>${prix(total(), vendeurPanier())}</strong></p><p class="aide">Paiement à la livraison. Les frais de livraison sont à convenir avec le vendeur.</p></aside>
     </div>`;
   }
   const lignesPanier = () => html`<ul class="lignes">${articles().map(a => html`<li>
       <img src="${photo(a.p.image)}" alt="">
-      <div><b>${a.p.name}</b><span>${prix(a.p.price)}</span>
+      <div><b>${a.p.name}</b><span>${prix(a.p.price, a.p.vendor_id)}</span>
         <div class="quantite"><button data-action="moins" data-id="${a.id}" aria-label="Retirer un">−</button><output>${a.qty}</output><button data-action="plus" data-id="${a.id}" aria-label="Ajouter un">+</button>
         <button class="retirer" data-action="retirer" data-id="${a.id}">Supprimer</button></div></div></li>`)}</ul>`;
 
@@ -257,7 +290,10 @@
     <form data-form="candidature" class="formulaire carte">
       <h2>Votre demande</h2>
       <div class="deux"><label>Prénom et nom<input name="nom" required maxlength="80" autocomplete="name"></label><label>Adresse e-mail<input type="email" name="email" required maxlength="120" autocomplete="email"></label></div>
-      <div class="deux"><label>Téléphone / WhatsApp<input type="tel" name="telephone" required minlength="9" maxlength="20" autocomplete="tel"></label><label>Quartier et ville<input name="ville" required maxlength="80"></label></div>
+      <label>Pays<select name="pays" required data-change="pays">${(PC.PAYS || []).map(x => html`<option value="${x.code}">${x.drapeau} ${x.nom}</option>`)}</select></label>
+      <div class="deux"><label>Téléphone / WhatsApp<input type="tel" name="telephone" required minlength="8" maxlength="20" autocomplete="tel" placeholder="77 123 45 67"></label><label>Quartier<input name="quartier" maxlength="80" placeholder="Votre quartier"></label></div>
+      <p class="aide" id="aide-tel">Pour le Sénégal, le numéro seul suffit. Pour un autre pays, ajoutez l'indicatif (ex. +223…).</p>
+      <div class="deux"><label id="zone-region">${champRegion("SN")}</label><label>Ville<input name="ville" required maxlength="80" placeholder="Ex. Thiénaba"></label></div>
       <label>Nom de votre boutique<input name="boutique" required minlength="2" maxlength="60"></label>
       <fieldset class="choix-categories"><legend>Vos catégories (plusieurs choix possibles)</legend>
         ${etat.categories.map(c => html`<label class="case"><input type="checkbox" name="categorie" value="${c.name}"> ${c.name}</label>`)}</fieldset>
@@ -294,7 +330,7 @@
     poser(t, html`<div class="voile" data-action="fermer-panier"></div>
       <aside class="panneau" role="dialog" aria-modal="true" aria-label="Panier">
         <div class="titre"><h2>Mon panier</h2><button class="fermer" data-action="fermer-panier" aria-label="Fermer">×</button></div>
-        ${articles().length ? html`${lignesPanier()}<p class="total"><span>Total</span><strong>${prix(total())}</strong></p><a class="bouton grand" href="#/panier">Commander</a>`
+        ${articles().length ? html`${lignesPanier()}<p class="total"><span>Total</span><strong>${prix(total(), vendeurPanier())}</strong></p><a class="bouton grand" href="#/panier">Commander</a>`
           : html`<p>Votre panier est vide.</p><a class="bouton" href="#/boutique">Voir les produits</a>`}
       </aside>`);
     $(".fermer", t).focus();
@@ -302,6 +338,8 @@
 
   function changer(id, delta) {
     const p = etat.produits.find(x => x.id === id); if (!p) return false;
+    const autre = articles().find(x => deviseDe(x.p.vendor_id) !== deviseDe(p.vendor_id));
+    if (delta > 0 && autre) { dire("Votre panier contient des articles en " + ((PC.DEVISES || {})[deviseDe(autre.p.vendor_id)] || "") + ". Terminez cette commande avant d'acheter dans une autre monnaie.", true); return false; }
     let a = etat.panier.find(x => x.id === id);
     if (!a) { a = { id, qty: 0 }; etat.panier.push(a); }
     const voulu = a.qty + delta, max = Math.min(p.stock, 20);
@@ -388,13 +426,16 @@
       const l = await DB.suivre(f.elements.ref.value, f.elements.tel.value);
       const noms = { nouvelle: "En attente de confirmation", confirmee: "Confirmée, en préparation", refusee: "Refusée par le vendeur", livree: "Livrée", annulee: "Annulée" };
       poser($("#resultat"), l.length ? html`<p>Commande du ${new Date(l[0].created_at).toLocaleDateString("fr-FR", { dateStyle: "long" })}</p>
-        <ul class="lignes">${l.map(x => html`<li><div><b>${x.quantity} × ${x.product_name}</b><span>${prix(x.unit_price * x.quantity)}</span><span class="etats"><span class="etiquette ${x.status}">Livraison : ${noms[x.status]}</span>${["confirmee", "livree"].includes(x.status) ? html`<span class="etiquette ${x.payment_status === "paye" ? "livree" : "nouvelle"}">Paiement : ${x.payment_status === "paye" ? "reçu" : "à faire"}</span>` : ""}</span></div></li>`)}</ul>`
+        <ul class="lignes">${l.map(x => html`<li><div><b>${x.quantity} × ${x.product_name}</b><span>${prix(x.unit_price * x.quantity, x.vendor_id)}</span><span class="etats"><span class="etiquette ${x.status}">Livraison : ${noms[x.status]}</span>${["confirmee", "livree"].includes(x.status) ? html`<span class="etiquette ${x.payment_status === "paye" ? "livree" : "nouvelle"}">Paiement : ${x.payment_status === "paye" ? "reçu" : "à faire"}</span>` : ""}</span></div></li>`)}</ul>`
         : html`<p class="vide">Aucune commande trouvée. Vérifiez la référence et le numéro.</p>`);
     },
     async candidature(f) {
       const reponses = new FormData(f), categories = reponses.getAll("categorie");
       if (!categories.length) throw new Error("Cochez au moins une catégorie");
-      await DB.demanderVendeur({ ...Object.fromEntries(reponses), categorie: categories.join(", ") });
+      const d = Object.fromEntries(reponses);
+      // hors Sénégal : le numéro est enregistré avec son indicatif (+223…), pour que WhatsApp fonctionne
+      if (d.pays && d.pays !== "SN" && !String(d.telephone).trim().startsWith("+")) d.telephone = "+" + numeroWa(d.telephone, d.pays);
+      await DB.demanderVendeur({ ...d, categorie: categories.join(", ") });
       poser($("#contenu"), html`<div class="largeur vide merci"><span class="coche">✓</span><h1>Demande envoyée</h1><p>La boutique vous répondra après lecture de vos réponses. Si vous êtes accepté, vous recevrez un e-mail et un message sur votre numéro (WhatsApp ou SMS). Surveillez aussi vos courriers indésirables.</p>${DEMO ? html`<p class="aide">Démonstration : la demande est visible dans l'espace administrateur, aucun e-mail n'est envoyé.</p>` : ""}<a class="bouton" href="#/">Retour à l'accueil</a></div>`);
       window.scrollTo(0, 0);
     },
@@ -435,11 +476,23 @@
     const el = e.target.closest("[data-change]"); if (!el) return;
     try {
       if (el.dataset.change === "tri") location.hash = "#/boutique?" + new URLSearchParams({ ...(el.dataset.vendeur && { vendeur: el.dataset.vendeur }), ...(el.dataset.cat && { cat: el.dataset.cat }), tri: el.value });
+      if (el.dataset.change === "lieu") {
+        const z = el.closest(".filtre-lieu"), v = n => z.querySelector('[name="' + n + '"]')?.value || "";
+        const u = new URLSearchParams(); const o = { q: z.dataset.q, pays: v("pays"), region: el.name === "pays" ? "" : v("region"), ville: el.name === "ville" ? v("ville") : "" };
+        Object.entries(o).forEach(([k, x]) => { if (x) u.set(k, x); });
+        location.hash = "#/boutiques" + (String(u) ? "?" + String(u) : "");
+      }
+      if (el.dataset.change === "pays") {
+        const f = el.form, pays = unPays(el.value);
+        poser($("#zone-region", f), champRegion(el.value));
+        f.elements.telephone.placeholder = el.value === "SN" ? "77 123 45 67" : "+" + pays.indicatif + " …";
+        $("#aide-tel", f).textContent = el.value === "SN" ? "Pour le Sénégal, le numéro seul suffit. Pour un autre pays, ajoutez l'indicatif (ex. +223…)." : "Ajoutez l'indicatif du pays : +" + pays.indicatif + " puis votre numéro.";
+      }
     } catch (err) { dire(err.message, true); }
   });
   document.addEventListener("keydown", e => { if (e.key === "Escape") tiroir(false); });
   window.addEventListener("hashchange", () => naviguer());
   window.addEventListener("DOMContentLoaded", () => naviguer());
 
-  window.UI = { $, html, brut, poser, prix, photo, dire, actions, formulaires, naviguer, entete };
+  window.UI = { $, html, brut, poser, prix, photo, dire, actions, formulaires, naviguer, entete, unPays, devise, numeroWa, lieu, texteLieu };
 })();

@@ -2,7 +2,7 @@
    L'interface masque les boutons non permis, mais la vraie protection est dans la base (RLS). */
 (function () {
   "use strict";
-  const { $, html, brut, poser, prix, photo, dire, actions, formulaires, naviguer } = window.UI;
+  const { $, html, brut, poser, photo, dire, actions, formulaires, naviguer, unPays, numeroWa } = window.UI, PC = window.PAYS_CONFIG || {};
   const S = { moi: null, produits: [], lignes: [], categories: [], vendeurs: [], filtre: "toutes", onglet: "", demandes: [], signalements: [], vue: "miennes", pv: "moi", suivi: [], historique: [] };
   const NOMS = { nouvelle: "Nouvelle", confirmee: "Confirmée", refusee: "Refusée", livree: "Livrée", annulee: "Annulée" };
   const MOTIFS = {
@@ -99,12 +99,16 @@
 
   const vide = t => html`<p class="vide">${t}</p>`;
   const nomVendeur = id => S.vendeurs.find(v => v.id === id)?.shop_name || "";
-  const montant = l => prix(l.unit_price * l.quantity);
+  const montant = l => prix(l.unit_price * l.quantity, l.vendor_id);
+  /* Dans l'espace vendeur, la monnaie vient du profil (pas de la liste publique, qui n'est pas chargée ici). */
+  const paysDe = id => ((id === S.moi?.id ? S.moi : S.vendeurs.find(x => x.id === id)) || {}).country || "SN";
+  const devise = id => (PC.DEVISES || {})[unPays(paysDe(id)).devise] || "F CFA";
+  const prix = (n, id) => Number(n).toLocaleString("fr-FR") + " " + devise(id === undefined ? S.moi?.id : id);
   function commande(l) {
     const o = l.orders || {}, mienne = l.vendor_id === S.moi.id;
     const suite = ({ nouvelle: [["confirmee", "Confirmer"], ["refusee", "Refuser"]], confirmee: [["livree", "Marquer livrée"], ["annulee", "Annuler"]] }[l.status] || []).filter(s => !(s[0] === "annulee" && paye(l)));
     const suivi = ["confirmee", "livree"].includes(l.status);
-    let tel = String(o.phone || "").replace(/\D/g, ""); if (tel.length === 9) tel = "221" + tel;
+    const tel = numeroWa(o.phone, paysDe(l.vendor_id));
     return html`<article class="commande-carte">
       <header><span class="etiquette ${l.status}">${NOMS[l.status]}</span>${suivi ? html`<span class="etiquette ${paye(l) ? "livree" : "nouvelle"}">${paye(l) ? "Payé" : "Non payé"}</span>` : ""}<b>${o.reference}</b><time>${new Date(o.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</time></header>
       <h3>${l.quantity} × ${l.product_name} <strong>${montant(l)}</strong></h3>
@@ -137,16 +141,19 @@
   }
   const jour = d => d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
   function commissions() {
-    const l = semaines(), somme = x => x.reduce((t, s) => t + s.montant, 0);
+    const l = semaines();
+    /* Chaque vendeur compte dans la monnaie de son pays : les totaux sont donnés monnaie par monnaie. */
+    const somme = x => { const m = new Map(); x.forEach(s => { const e = devise(s.vendeur); m.set(e, (m.get(e) || 0) + s.montant); });
+      return m.size ? [...m].map(([e, v]) => v.toLocaleString("fr-FR") + " " + e).join(" + ") : "0 " + devise(S.moi.id); };
     const enCours = s => Date.now() < s.debut.getTime() + 7 * 864e5;
     const dues = l.filter(s => !s.paye && !enCours(s));
     return html`<h1>Commissions</h1>
-      <div class="chiffres"><div class="fort"><span>${admin() ? "À recevoir maintenant" : "À verser maintenant"}</span><b>${prix(somme(dues))}</b></div>
-        <div><span>Semaine en cours</span><b>${prix(somme(l.filter(s => !s.paye && enCours(s))))}</b></div>
-        <div><span>${admin() ? "Déjà reçu" : "Déjà versé"}</span><b>${prix(somme(l.filter(s => s.paye)))}</b></div></div>
+      <div class="chiffres"><div class="fort"><span>${admin() ? "À recevoir maintenant" : "À verser maintenant"}</span><b>${somme(dues)}</b></div>
+        <div><span>Semaine en cours</span><b>${somme(l.filter(s => !s.paye && enCours(s)))}</b></div>
+        <div><span>${admin() ? "Déjà reçu" : "Déjà versé"}</span><b>${somme(l.filter(s => s.paye))}</b></div></div>
       <p class="aide">${window.GRATUIT ? "Aucune commission jusqu'au " + window.GRATUIT.fin + " inclus. Ensuite : " : ""}${window.CONFIG.AFFICHER_TAUX ? window.CONFIG.COMMISSION + " % sur les articles livrés." : "une commission sur les articles livrés (le taux sera annoncé avant la fin du lancement)."} Le cumul d'une semaine (lundi au dimanche) est à envoyer le lundi suivant.</p>
       ${l.length ? html`<div class="tableau"><table><thead><tr><th>Semaine</th>${admin() ? html`<th>Vendeur</th>` : ""}<th>Ventes livrées</th><th>Commission</th><th>État</th></tr></thead><tbody>
-        ${l.map(s => html`<tr><td>${jour(s.debut)} au ${jour(new Date(s.debut.getTime() + 6 * 864e5))}</td>${admin() ? html`<td>${nomVendeur(s.vendeur)}</td>` : ""}<td>${prix(s.ventes)}</td><td><b>${prix(s.montant)}</b></td>
+        ${l.map(s => html`<tr><td>${jour(s.debut)} au ${jour(new Date(s.debut.getTime() + 6 * 864e5))}</td>${admin() ? html`<td>${nomVendeur(s.vendeur)}</td>` : ""}<td>${prix(s.ventes, s.vendeur)}</td><td><b>${prix(s.montant, s.vendeur)}</b></td>
           <td>${s.paye ? html`<span class="etiquette livree">Reçue</span>` : html`<span class="etiquette ${enCours(s) ? "confirmee" : "nouvelle"}">${enCours(s) ? "En cours" : "À verser"}</span> ${admin() ? html`<button class="bouton clair" data-action="commission-recue" data-ids="${s.ids.join(",")}">Marquer reçue</button>` : ""}`}</td></tr>`)}</tbody></table></div>`
         : vide("Les commissions apparaissent quand des articles de vendeurs sont marqués livrés.")}`;
   }
@@ -154,11 +161,19 @@
   const fiche = d => html`<article class="commande-carte">
     <header><span class="etiquette ${ETATS[d.status][0]}">${ETATS[d.status][1]}</span><time>${new Date(d.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</time></header>
     <h3>${d.shop_name}</h3>
-    <dl><dt>Nom</dt><dd>${d.full_name}</dd><dt>E-mail</dt><dd>${d.email}</dd><dt>Téléphone</dt><dd>${d.phone}</dd><dt>Ville</dt><dd>${d.city}</dd><dt>Catégories</dt><dd>${d.category}</dd><dt>Produits</dt><dd>${d.products}</dd><dt>Vend aujourd'hui</dt><dd>${d.experience}</dd><dt>Livraison</dt><dd>${d.delivery}</dd>${d.refusal_reason ? html`<dt>Motif du refus</dt><dd>${d.refusal_reason}</dd>` : ""}</dl>
+    <dl><dt>Nom</dt><dd>${d.full_name}</dd><dt>E-mail</dt><dd>${d.email}</dd><dt>Téléphone</dt><dd>${d.phone}</dd><dt>Pays</dt><dd>${unPays(d.country).drapeau} ${unPays(d.country).nom}</dd><dt>Région</dt><dd>${d.region || "—"}</dd><dt>Ville</dt><dd>${d.city}</dd><dt>Quartier</dt><dd>${d.district || "—"}</dd><dt>Catégories</dt><dd>${d.category}</dd><dt>Produits</dt><dd>${d.products}</dd><dt>Vend aujourd'hui</dt><dd>${d.experience}</dd><dt>Livraison</dt><dd>${d.delivery}</dd>${d.refusal_reason ? html`<dt>Motif du refus</dt><dd>${d.refusal_reason}</dd>` : ""}</dl>
     ${d.status === "en_attente" ? html`${!DEMO && !d.admin_notified ? html`<p class="aide">L'e-mail d'alerte n'a pas pu être envoyé.</p>` : ""}<div class="boutons"><button class="bouton" data-action="accepter" data-id="${d.id}">Accepter</button><button class="bouton clair" data-action="refuser" data-id="${d.id}">Refuser</button></div>`
       : !DEMO && !d.candidate_notified ? html`<p class="aide">Le candidat n'a pas reçu d'e-mail : contactez-le au ${d.phone}.</p>` : ""}
     <div class="boutons"><button class="supprimer-historique" data-action="suppr-demande" data-id="${d.id}">Supprimer de l'historique</button></div></article>`;
 
+  const champRegion = (code, val = "") => code === "SN"
+    ? html`Région<select name="region" required><option value="">Choisir la région</option>${(PC.REGIONS_SN || []).map(r => html`<option ${r === val ? brut("selected") : ""}>${r}</option>`)}</select>`
+    : html`Région, province ou État<input name="region" required maxlength="60" value="${val}" placeholder="Ex. Bamako, Québec…">`;
+  const carteLieu = () => { const m = S.moi, code = m.country || "SN"; return html`<div class="carte"><h2>Où se trouve ma boutique</h2>
+    <p class="aide">Les clientes peuvent chercher les boutiques par pays, région et ville. Le pays détermine aussi la monnaie de vos prix : ${devise(m.id)}.</p>
+    <form data-form="lieu" class="formulaire"><label>Pays<select name="pays">${(PC.PAYS || []).map(x => html`<option value="${x.code}" ${x.code === code ? brut("selected") : ""}>${x.drapeau} ${x.nom}</option>`)}</select></label>
+      <label id="zone-region-compte">${champRegion(code, m.region || "")}</label>
+      <label>Ville<input name="ville" required minlength="2" maxlength="80" value="${m.city || ""}"></label><button class="bouton">Enregistrer</button></form></div>`; };
   const carteNomAdmin = () => html`<div class="carte"><h2>Nom de ma boutique</h2><p class="aide">Nom actuel : <b>${S.moi.shop_name}</b>. En tant qu'administratrice, vous le changez directement, sans validation. Le lien de votre boutique change avec le nom : repartagez-le.</p>
     <form data-form="nom-admin" class="formulaire"><label>Nouveau nom<input name="nom" required minlength="2" maxlength="60"></label><button class="bouton">Changer le nom</button></form></div>`;
   function carteNom() {
@@ -226,7 +241,7 @@
         <p class="aide">Les inscriptions se traitent dans « Demandes ». Ce formulaire reste utile pour un compte déjà créé dans Supabase (Authentication, Users).</p>
         <form data-form="vendeur" class="formulaire ligne"><label>E-mail<input type="email" name="email" required maxlength="120"></label><label>Nom de sa boutique<input name="boutique" required minlength="2" maxlength="60"></label><label>Téléphone<input name="tel" type="tel" maxlength="20"></label><button class="bouton">Ajouter</button></form></div>
       <div class="tableau"><table><thead><tr><th>Boutique</th><th>Contact</th><th>État</th><th>Action</th></tr></thead><tbody>
-        ${S.vendeurs.map(v => html`<tr><td><b>${v.shop_name}</b></td><td>${v.email}<br>${v.phone}</td><td><span class="etiquette ${v.active ? "livree" : "annulee"}">${v.active ? "Actif" : "Désactivé"}</span></td>
+        ${S.vendeurs.map(v => html`<tr><td><b>${v.shop_name}</b><br><small>${unPays(v.country).drapeau} ${[v.city, v.region].filter(Boolean).join(", ") || unPays(v.country).nom}</small></td><td>${v.email}<br>${v.phone}</td><td><span class="etiquette ${v.active ? "livree" : "annulee"}">${v.active ? "Actif" : "Désactivé"}</span></td>
           <td>${v.role === "admin" ? "Administrateur" : html`<button class="bouton clair" data-action="activer" data-id="${v.id}" data-actif="${v.active ? "0" : "1"}">${v.active ? "Désactiver" : "Réactiver"}</button> ${v.active ? html`<button class="bouton clair" data-action="relancer" data-id="${v.id}">Envoyer un lien d'accès</button>` : ""}`}</td></tr>`)}</tbody></table></div>`,
     suivi() {
       const echecs = autres().filter(l => ["refusee", "annulee"].includes(l.status));
@@ -254,6 +269,7 @@
           <div class="boutons"><a class="bouton" href="https://wa.me/?text=${encodeURIComponent(message)}" target="_blank" rel="noopener noreferrer">Envoyer par WhatsApp</a><button type="button" class="bouton clair" data-action="copier" data-cible="copie-message">Copier le message</button></div></div>`;
     },
     compte: () => html`<h1>Mon compte</h1>
+      ${carteLieu()}
       <div class="carte"><h2>Photo de ma boutique</h2><p class="aide">Votre logo ou une belle photo : elle s'affiche dans la liste « Boutiques » du site. Une photo carrée est idéale.</p>
         <div class="logo-compte">${/^(https:\/\/|data:image\/jpeg;)/.test(S.moi.logo || "") ? html`<img class="logo-b" src="${S.moi.logo}" alt="Logo actuel">` : html`<span class="logo-b initiale" aria-hidden="true">${String(S.moi.shop_name).trim().charAt(0).toUpperCase()}</span>`}
           <form data-form="logo" class="formulaire"><label>Choisir une photo<input type="file" name="fichier" accept="image/jpeg,image/png,image/webp" required></label><button class="bouton">Enregistrer la photo</button></form></div>
@@ -271,7 +287,7 @@
   /* Partage d'un produit : une image (photo, prix, lien) à publier sur le statut WhatsApp, Instagram, TikTok… */
   const lienProduit = p => location.origin + location.pathname + "#/produit/" + p.id;
   const legendeProduit = (p, avecDescription) => [p.name,
-    p.old_price > p.price ? "En promotion : " + prix(p.price) + " au lieu de " + prix(p.old_price) : prix(p.price),
+    p.old_price > p.price ? "En promotion : " + prix(p.price, p.vendor_id) + " au lieu de " + prix(p.old_price, p.vendor_id) : prix(p.price, p.vendor_id),
     "Boutique : " + S.moi.shop_name,
     ...(avecDescription && p.description ? ["", String(p.description).trim().slice(0, 300)] : []),
     "", "Commander ici 👉 " + lienProduit(p)].join("\n");
@@ -316,8 +332,8 @@
     for (const l of lignesTexte(x, p.name, 1000, 2)) { x.fillText(l, 40, y, 1000); y += Math.round(nom * 1.15); }
     y += carre ? 14 : 20;
     const gros = carre ? 92 : 116; x.font = "800 " + gros + "px " + police; x.fillStyle = orange;
-    const texteprix = prix(p.price); x.fillText(texteprix, 40, y, 1000);
-    if (promo) { const w = Math.min(1000, x.measureText(texteprix).width), pt = carre ? 40 : 50; x.font = "600 " + pt + "px " + police; x.fillStyle = "#b8b8b8"; const a = prix(p.old_price), ax = 40 + w + 28, ay = y + gros - pt - 16; x.fillText(a, ax, ay, 1040 - ax); const aw = Math.min(1040 - ax, x.measureText(a).width); x.fillRect(ax, ay + pt * .52, aw, 4); }
+    const texteprix = prix(p.price, p.vendor_id); x.fillText(texteprix, 40, y, 1000);
+    if (promo) { const w = Math.min(1000, x.measureText(texteprix).width), pt = carre ? 40 : 50; x.font = "600 " + pt + "px " + police; x.fillStyle = "#b8b8b8"; const a = prix(p.old_price, p.vendor_id), ax = 40 + w + 28, ay = y + gros - pt - 16; x.fillText(a, ax, ay, 1040 - ax); const aw = Math.min(1040 - ax, x.measureText(a).width); x.fillRect(ax, ay + pt * .52, aw, 4); }
     y += Math.round(gros * 1.1) + (carre ? 16 : 24);
     if (o.description && p.description) { const t = carre ? 36 : 44; x.font = "500 " + t + "px " + police; x.fillStyle = "#d8d8d8"; for (const l of lignesTexte(x, p.description, 1000, carre ? 2 : 3)) { x.fillText(l, 40, y, 1000); y += Math.round(t * 1.3); } }
     // bandeau du bas
@@ -330,7 +346,7 @@
 
   const tableauProduits = l => html`<div class="tableau"><table><thead><tr><th></th><th>Produit</th><th>Prix</th><th>Stock</th><th>Actions</th></tr></thead><tbody>
     ${l.map(p => html`<tr data-nom="${p.name.toLowerCase()}" data-etat="${!p.stock ? "rupture" : p.stock <= 3 ? "faible" : ""} ${p.published ? "" : "masque"} ${p.blocked ? "bloque" : ""}"><td><img src="${photo(p.image)}" alt=""></td>
-      <td><b>${p.name}</b><br><small>${p.blocked ? "Bloqué : " + p.blocked_reason : p.published ? "En ligne" : "Masqué"}${admin() ? " · " + nomVendeur(p.vendor_id) : ""}</small></td><td>${prix(p.price)}</td>
+      <td><b>${p.name}</b><br><small>${p.blocked ? "Bloqué : " + p.blocked_reason : p.published ? "En ligne" : "Masqué"}${admin() ? " · " + nomVendeur(p.vendor_id) : ""}</small></td><td>${prix(p.price, p.vendor_id)}</td>
       <td><form data-form="stock" data-id="${p.id}" class="stock-form"><input type="number" name="stock" value="${p.stock}" min="0" max="100000" required aria-label="Stock de ${p.name}" class="${p.stock <= 3 ? "faible" : ""}"><button class="bouton clair">OK</button></form></td>
       <td>${p.vendor_id === S.moi.id && p.published && !p.blocked ? html`<button class="bouton" data-action="partager" data-id="${p.id}">Partager</button> ` : ""}<button class="bouton clair" data-action="produit" data-id="${p.id}">Modifier</button> <button class="bouton danger" data-action="suppr-produit" data-id="${p.id}">Supprimer</button> ${admin() && p.vendor_id !== S.moi.id ? boutonModeration(p) : ""}</td></tr>`)}</tbody></table></div>`;
 
@@ -338,11 +354,11 @@
     : html`<button class="bouton danger" data-action="bloquer" data-id="${p.id}">Bloquer</button>`;
 
   /* Après une décision : confirme, ou propose le lien à transmettre si l'e-mail n'est pas parti. */
-  async function annoncer(r, texte, tel) {
+  async function annoncer(r, texte, tel, pays) {
     await naviguer(true);
     if (r?.demo) return dire(texte + " (démonstration : aucun e-mail)");
     if (r?.envoye) return dire(texte + " : e-mail envoyé");
-    let n = String(tel || "").replace(/\D/g, ""); if (n.length === 9) n = "221" + n;
+    const n = tel ? numeroWa(tel, pays) : "";
     const message = r?.lien ? "Bonjour 👋 Ta demande est validée, bienvenue sur EMarket ! 🎉\n\nVoici ton lien d'accès personnel (il ne sert qu'une fois : ouvre-le quand tu veux) :\n👉 " + r.lien + "\n\nChoisis ton mot de passe, puis ajoute tes produits (jusqu'à 5 photos chacun). Si tu as une question, écris-moi ici. Merci"
       : "Réponse à votre demande vendeur EMarket : elle n'a pas été retenue.";
     fenetre("E-mail non envoyé", html`<p>${texte}, mais l'e-mail n'est pas parti. Envoyez ce message à la personne (le lien est personnel).</p>
@@ -389,8 +405,8 @@
     if (window.APERCU) return dire("L'export fonctionne dans la version téléchargée", true);
     const l = affichees();
     if (!l.length) return dire("Aucune commande à exporter", true);
-    const lignes = [["Référence", "Date", "Livraison", "Paiement", "Produit", "Quantité", "Prix unitaire", "Montant", "Client", "Téléphone", "Adresse", "Vendeur", "Motif"],
-      ...l.map(x => [x.orders.reference, new Date(x.orders.created_at).toLocaleString("fr-FR"), NOMS[x.status], paye(x) ? "Payé" : "Non payé", x.product_name, x.quantity, x.unit_price, x.unit_price * x.quantity,
+    const lignes = [["Référence", "Date", "Livraison", "Paiement", "Produit", "Quantité", "Prix unitaire", "Montant", "Monnaie", "Client", "Téléphone", "Adresse", "Vendeur", "Motif"],
+      ...l.map(x => [x.orders.reference, new Date(x.orders.created_at).toLocaleString("fr-FR"), NOMS[x.status], paye(x) ? "Payé" : "Non payé", x.product_name, x.quantity, x.unit_price, x.unit_price * x.quantity, devise(x.vendor_id),
         x.orders.customer_name, x.orders.phone, x.orders.address, nomVendeur(x.vendor_id), x.motif || ""])];
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["\ufeff" + lignes.map(r => r.map(cellule).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
@@ -402,7 +418,7 @@
   function majPromo(f) {
     if (!f?.elements.promo) return;
     const e = f.elements, promo = e.promo.checked, n = Number(e.normal.value), r = Number(e.price.value);
-    const F = x => x.toLocaleString("fr-FR") + " F CFA";
+    const F = x => x.toLocaleString("fr-FR") + " " + devise(S.moi.id);
     f.querySelector(".promo-champ").hidden = !promo;
     f.querySelector(".apercu-promo").textContent = !promo || !(n > 0) || !(r > 0) ? ""
       : r < n ? `Vos clients verront : ${F(n)} barré, puis ${F(r)} (−${Math.round((1 - r / n) * 100)} %)`
@@ -411,6 +427,7 @@
   document.addEventListener("input", e => majPromo(e.target.closest('[data-form="produit"]')));
 
   document.addEventListener("change", async e => {
+    if (e.target.name === "pays" && e.target.form?.dataset.form === "lieu") { poser($("#zone-region-compte", e.target.form), champRegion(e.target.value)); return; }
     if (e.target.id !== "boutique-produit") return;
     S.pv = e.target.value; await naviguer(true);
   });
@@ -501,12 +518,12 @@
       if (!confirm("Accepter cette demande et créer le compte vendeur ?")) return;
       const d = S.demandes.find(x => x.id === Number(el.dataset.id));
       el.disabled = true;
-      try { await annoncer(await DB.decider(d.id, "accepter"), "Vendeur accepté", d.phone); } finally { el.disabled = false; }
+      try { await annoncer(await DB.decider(d.id, "accepter"), "Vendeur accepté", d.phone, d.country); } finally { el.disabled = false; }
     },
     refuser: el => fenetre("Refuser la demande", html`<form data-form="refus" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif envoyé au candidat (facultatif)<textarea name="motif" maxlength="300" rows="3"></textarea></label><button class="bouton">Confirmer le refus</button></form>`),
     "nom-accepter": async el => { if (confirm("Accepter ce changement de nom ? Le lien de la boutique changera.")) await agir(DB.deciderNom(Number(el.dataset.id), true, ""), "Nom changé"); },
     "nom-refuser": el => fenetre("Refuser le changement de nom", html`<form data-form="nom-refus" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif du refus (obligatoire, visible par le vendeur)<textarea name="motif" required minlength="3" maxlength="300" rows="3"></textarea></label><button class="bouton">Confirmer le refus</button></form>`),
-    relancer: async el => { const v = S.vendeurs.find(x => x.id === el.dataset.id); await annoncer(await DB.relancer(v.id), "Lien créé", v.phone); },
+    relancer: async el => { const v = S.vendeurs.find(x => x.id === el.dataset.id); await annoncer(await DB.relancer(v.id), "Lien créé", v.phone, v.country); },
     bloquer: el => fenetre("Bloquer le produit", html`<form data-form="blocage" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif affiché au vendeur<input name="motif" required minlength="3" maxlength="300"></label><button class="bouton">Bloquer</button></form>`),
     debloquer: el => agir(DB.moderer(Number(el.dataset.id), false, ""), "Produit débloqué : le vendeur peut le republier"),
     classer: el => agir(DB.classer(Number(el.dataset.id)), "Signalement classé"),
@@ -520,9 +537,9 @@
         ${p.blocked ? html`<p class="corrections">Produit bloqué : ${p.blocked_reason}</p>` : ""}
         <label>Nom du produit<input name="name" required minlength="2" maxlength="80" value="${p.name || ""}"></label>
         <label>Catégorie<select name="category_id" required>${S.categories.map(c => html`<option value="${c.id}" ${c.id === p.category_id ? brut("selected") : ""}>${c.name}</option>`)}</select></label>
-        <label>Prix normal (F CFA)<input type="number" name="normal" required min="1" max="100000000" value="${(p.old_price > p.price ? p.old_price : p.price) || ""}"></label>
+        <label>Prix normal (${devise(S.moi.id)})<input type="number" name="normal" required min="1" max="100000000" value="${(p.old_price > p.price ? p.old_price : p.price) || ""}"></label>
         <label class="case"><input type="checkbox" name="promo" ${p.old_price > p.price ? brut("checked") : ""}> Mettre ce produit en promotion</label>
-        <div class="promo-champ" ${p.old_price > p.price ? "" : "hidden"}><label>Prix en promotion (F CFA)<input type="number" name="price" min="1" max="100000000" value="${p.old_price > p.price ? p.price : ""}"></label><p class="apercu-promo" aria-live="polite"></p></div>
+        <div class="promo-champ" ${p.old_price > p.price ? "" : "hidden"}><label>Prix en promotion (${devise(S.moi.id)})<input type="number" name="price" min="1" max="100000000" value="${p.old_price > p.price ? p.price : ""}"></label><p class="apercu-promo" aria-live="polite"></p></div>
         <label>Quantité en stock<input type="number" name="stock" required min="0" max="100000" value="${p.stock ?? 1}"></label>
         <label>Description<textarea name="description" maxlength="1000" rows="4">${p.description || ""}</textarea></label>
         <fieldset class="photos-produit"><legend>Photos du produit (5 au maximum)</legend>
@@ -660,7 +677,7 @@
     async refus(f) {
       const d = S.demandes.find(x => x.id === Number(f.dataset.id));
       const r = await DB.decider(d.id, "refuser", f.elements.motif.value.trim());
-      await annoncer(r, "Demande refusée", d.phone);
+      await annoncer(r, "Demande refusée", d.phone, d.country);
     },
     "nom-admin": f => agir(DB.renommerBoutique(f.elements.nom.value), "Nom changé"),
     nom: f => agir(DB.demanderNom(f.elements.nom.value, f.elements.motif.value), "Demande envoyée : la boutique va l'examiner"),
@@ -674,6 +691,10 @@
       if (fichier?.size) c.image = await DB.envoyerPhoto(await preparerPhoto(fichier), S.moi);
       await DB.enregistrerCategorie(c, id);
       await agir(ranger(id, c.name, c.position), "Catégorie enregistrée");
+    },
+    async lieu(f) {
+      await DB.definirLieu({ pays: f.elements.pays.value, region: f.elements.region.value, ville: f.elements.ville.value });
+      await naviguer(true); dire("Lieu enregistré");
     },
     async bio(f) { await DB.definirBio(f.elements.bio.value); await naviguer(true); dire("Présentation enregistrée"); },
     async logo(f) {

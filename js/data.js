@@ -59,6 +59,7 @@
       boutiques: async () => ok(await sb.from("shops").select("*")),
       definirLogo: async url => { ok(await sb.rpc("definir_logo", { p_url: url })); },
       definirBio: async t => { ok(await sb.rpc("definir_bio", { p_bio: t })); },
+      definirLieu: async l => { ok(await sb.rpc("definir_lieu", { p_pays: l.pays, p_region: l.region, p_ville: l.ville })); },
       catalogue: async () => ok(await sb.from("products").select("*").eq("published", true).order("created_at", { ascending: false })),
       commander: async c => ok(await sb.rpc("place_order", { p_name: c.nom, p_phone: c.tel, p_address: c.adresse, p_note: c.note, p_items: c.articles })),
       suivre: async (ref, tel) => ok(await sb.rpc("track_order", { p_ref: ref, p_phone: tel })),
@@ -152,11 +153,16 @@
         .map((c, i) => ({ id: i + 1, name: c[0], image: "img/cat-" + c[1] + ".svg", position: i + 1 }));
       const profils = [
         { id: "a", email: "admin@demo.sn", shop_name: "Boutique principale", phone: "", role: "admin", active: true },
-        { id: "v1", email: "awa@demo.sn", shop_name: "Atelier Awa", phone: "", role: "vendor", active: true },
-        { id: "v2", email: "moussa@demo.sn", shop_name: "Moussa Tech", phone: "", role: "vendor", active: true }];
+        { id: "v1", email: "awa@demo.sn", shop_name: "Atelier Awa", phone: "", role: "vendor", active: true, country: "SN", region: "Thiès", city: "Thiénaba" },
+        { id: "v2", email: "moussa@demo.sn", shop_name: "Moussa Tech", phone: "", role: "vendor", active: true, country: "SN", region: "Dakar", city: "Dakar" },
+        { id: "v3", email: "fanta@demo.ml", shop_name: "Bamako Style", phone: "", role: "vendor", active: true, country: "ML", region: "Bamako", city: "Bamako" },
+        { id: "v4", email: "kone@demo.ci", shop_name: "Maison Abidjan", phone: "", role: "vendor", active: true, country: "CI", region: "Abidjan", city: "Cocody" },
+        { id: "v5", email: "nadia@demo.ca", shop_name: "Montréal Afro Shop", phone: "", role: "vendor", active: true, country: "CA", region: "Québec", city: "Montréal" }];
       const P = [["Robe longue fleurie",1,15000,18000,8,"v1"],["Chemise en coton",2,9500,null,12,"v1"],["Huile capillaire naturelle",3,3500,null,25,"a"],
         ["Marmite 5 litres",5,12000,14500,4,"a"],["Casque sans fil",6,17500,22000,6,"v2"],["Miel local 500 g",7,4000,null,0,"a"],
-        ["Jeu de cubes",8,5500,null,10,"v1"],["Sac à main en simili cuir",9,13000,null,3,"v1"],["Rouge à lèvres mat",4,3000,null,15,"v1"]];
+        ["Jeu de cubes",8,5500,null,10,"v1"],["Sac à main en simili cuir",9,13000,null,3,"v1"],["Rouge à lèvres mat",4,3000,null,15,"v1"],
+        ["Boubou brodé",2,25000,null,5,"v3"],["Pagne wax 6 yards",1,12000,15000,9,"v3"],["Attiéké 1 kg",7,2500,null,30,"v4"],["Marmite en fonte",5,18000,null,6,"v4"],
+        ["Beurre de karité 250 ml",3,12,15,20,"v5"],["Tresses africaines (kit)",4,25,null,8,"v5"]];
       return {
         categories: cats, profiles: profils, seq: 100,
         products: P.map((p, i) => ({ id: i + 1, name: p[0], category_id: p[1], price: p[2], old_price: p[3], stock: p[4], vendor_id: p[5],
@@ -191,7 +197,7 @@
     return {
       moi,
       categories: async () => copie(db().categories).sort((a, b) => a.position - b.position),
-      boutiques: async () => db().profiles.filter(p => p.active).map(p => ({ id: p.id, shop_name: p.shop_name, logo: p.logo || "", bio: p.bio || "" })),
+      boutiques: async () => db().profiles.filter(p => p.active).map(p => ({ id: p.id, shop_name: p.shop_name, logo: p.logo || "", bio: p.bio || "", country: p.country || "SN", region: p.region || "", city: p.city || "" })),
       oubliVendeur: async () => {},
       async renommerBoutique(nom) {
         await administrateur(); const d = db(), me = await moi(); nom = String(nom).replace(/\s+/g, " ").trim();
@@ -231,6 +237,12 @@
         t = String(t).trim(); if (t.length > 200) throw new Error("Présentation trop longue (200 caractères maximum)");
         if (/(https?:\/\/|www\.|@|[0-9]([ .-]*[0-9]){7,})/i.test(t)) throw new Error("Pas de numéro de téléphone, de lien ni d'e-mail dans la présentation");
         (await moi()).bio = t; sauver(); },
+      definirLieu: async l => {
+        const pays = String(l.pays || "").toUpperCase(), region = String(l.region || "").trim(), ville = String(l.ville || "").trim();
+        if (!(window.PAYS_CONFIG?.PAYS || []).some(x => x.code === pays)) throw new Error("Ce pays n'est pas encore disponible");
+        if (region.length < 2 || region.length > 60) throw new Error("Indiquez la région (2 à 60 caractères)");
+        if (ville.length < 2 || ville.length > 80) throw new Error("Indiquez la ville (2 à 80 caractères)");
+        Object.assign(await moi(), { country: pays, region, city: ville }); sauver(); },
       catalogue: async () => copie(db().products.filter(p => p.published && actifs().has(p.vendor_id))),
       async commander(c) {
         const d = db(), tel = c.tel.replace(/[^0-9+]/g, "");
@@ -346,7 +358,7 @@
         const recentes = d.demandes.filter(x => x.phone === v.telephone && Date.now() - new Date(x.created_at) < 18e5);
         if (recentes.length >= 3) throw new Error("Vous avez fait 3 demandes. Veuillez patienter 30 minutes avant de réessayer.");
         if (d.demandes.some(x => x.email === email && x.status === "en_attente")) return;
-        d.demandes.unshift({ id: ++d.seq, full_name: v.nom, email, phone: v.telephone, city: v.ville, shop_name: v.boutique, category: v.categorie,
+        d.demandes.unshift({ id: ++d.seq, full_name: v.nom, email, phone: v.telephone, city: v.ville, country: v.pays || "SN", region: v.region || "", district: v.quartier || "", shop_name: v.boutique, category: v.categorie,
           products: v.produits, experience: v.experience, delivery: v.livraison, status: "en_attente", refusal_reason: "", created_at: new Date().toISOString() });
         sauver();
       },
@@ -358,7 +370,7 @@
           const p = d.profiles.find(x => x.email === a.email);
           if (p?.role === "admin") throw new Error("Cet e-mail appartient à un administrateur");
           if (p) p.active = true;
-          else d.profiles.push({ id: "v" + (++d.seq), email: a.email, shop_name: a.shop_name, phone: a.phone, role: "vendor", active: true });
+          else d.profiles.push({ id: "v" + (++d.seq), email: a.email, shop_name: a.shop_name, phone: a.phone, role: "vendor", active: true, country: a.country || "SN", region: a.region || "", city: a.city || "" });
         }
         a.status = action === "accepter" ? "acceptee" : "refusee"; a.refusal_reason = motif || ""; a.decided_at = new Date().toISOString();
         sauver(); return { ok: true, demo: true };

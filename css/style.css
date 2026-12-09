@@ -189,3 +189,8 @@ dialog .titre{flex-wrap:nowrap;align-items:flex-start}
 .partage{display:grid;gap:14px}.apercu-affiche{text-align:center;min-height:90px;display:grid;place-items:center;color:var(--gris,#666)}
 .apercu-affiche canvas{max-width:100%;max-height:44vh;width:auto;height:auto;border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .partage textarea{width:100%}
+
+.filtre-lieu{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}.filtre-lieu .etiq{font-weight:800;font-size:.85rem;color:var(--gris);min-width:58px}
+.puce{display:inline-block;padding:7px 14px;border:1px solid var(--trait);border-radius:999px;background:#fff;text-decoration:none;font-size:.9rem}.puce.active{background:var(--noir,#161616);color:#fff;border-color:transparent}
+
+.filtre-lieu{gap:10px;margin:14px 0 18px}.filtre-lieu .lieu{flex:1 1 150px;min-width:0;max-width:260px;padding:11px 14px;border:1px solid var(--trait);border-radius:14px;background:#fff;font:inherit}
