@@ -186,7 +186,7 @@
         ${choix("pays", "Tous les pays", pays.map(x => ({ ...x, nom: unPays(x.cle).nom })), paysC, x => x.cle)}
         ${regions.length ? choix("region", "Toutes les régions", regions, regC, x => x.cle) : ""}
         ${villes.length ? choix("ville", "Toutes les villes", villes, vilC, x => x.cle) : ""}</div>` : ""}
-      ${liste.length ? html`<div class="grille-boutiques">${liste.map(b => html`<a class="carte-boutique" href="#/boutique?vendeur=${window.cleBoutique(b.id, b.nom)}">${logoBoutique(b.id)}<b>${b.nom}</b><span>${unPays(b.pays).drapeau} ${texteLieu(b.id)}</span><span>${b.n} produit${b.n > 1 ? "s" : ""}</span></a>`)}</div>`
+      ${liste.length ? html`<div class="grille-boutiques">${liste.map(b => html`<a class="carte-boutique" href="#/boutique?vendeur=${window.cleBoutique(b.id, b.nom)}">${logoBoutique(b.id)}<b>${b.nom}</b><span> ${texteLieu(b.id)}</span><span>${b.n} produit${b.n > 1 ? "s" : ""}</span></a>`)}</div>`
         : html`<div class="vide"><h3>Aucune boutique trouvée</h3><p>Essayez un autre lieu ou un autre nom.</p><a class="bouton" href="#/boutiques">Voir toutes les boutiques</a></div>`}
     </div>`;
   }
