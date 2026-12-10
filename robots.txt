@@ -1,0 +1,5 @@
+# EMARKET-SEO-GENERATED
+User-agent: *
+Allow: /
+
+Sitemap: https://emarket.africa/sitemap.xml
