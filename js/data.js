@@ -63,6 +63,8 @@
       catalogue: async () => ok(await sb.from("products").select("*").eq("published", true).order("created_at", { ascending: false })),
       commander: async c => ok(await sb.rpc("place_order", { p_name: c.nom, p_phone: c.tel, p_address: c.adresse, p_note: c.note, p_items: c.articles })),
       suivre: async (ref, tel) => ok(await sb.rpc("track_order", { p_ref: ref, p_phone: tel })),
+      // le téléphone du client est relié à SA commande, jusqu'à 7 jours après la fin de la commande
+      abonnerSuivi: async (ref, tel, a) => { ok(await sb.rpc("abonner_suivi", { p_ref: ref, p_phone: tel, p_endpoint: a.endpoint, p_p256dh: a.keys.p256dh, p_auth: a.keys.auth })); },
       async connexion(email, mdp) {
         ok(await sb.auth.signInWithPassword({ email, password: mdp }));
         const p = await moi();
@@ -94,6 +96,9 @@
       statut: async (id, s, motif) => {
         ok(await (motif ? sb.rpc("declarer_echec", { p_item: id, p_status: s, p_motif: motif }) : sb.rpc("set_item_status", { p_item: id, p_status: s })));
       },
+      // une action pour tous les articles du vendeur dans la commande
+      avancer: async (commande, s, motif) => ok(await sb.rpc("avancer_commande", { p_order: commande, p_status: s, p_motif: motif || null })),
+      payerCommande: async commande => ok(await sb.rpc("payer_commande", { p_order: commande })),
       suivi: async () => ok(await sb.rpc("admin_suivi_vendeurs")),
       historique: async () => ok(await sb.from("order_history").select("*").order("id", { ascending: false }).limit(100)),
       demanderVendeur: d => fonction({ ...d, action: "demander" }),
@@ -258,6 +263,24 @@
         choisis.forEach(([p, q]) => d.order_items.push({ id: ++d.seq, order_id: id, product_id: p.id, vendor_id: p.vendor_id, product_name: p.name, unit_price: p.price, quantity: q, status: "nouvelle", payment_status: "non_paye" }));
         sauver(); return ref;
       },
+      async abonnerSuivi() { throw new Error("Disponible après la connexion à Supabase"); },
+      async avancer(commande, s, motif) {
+        const me = await moi(), avant = { confirmee: ["nouvelle"], refusee: ["nouvelle"], prete: ["confirmee"], livree: ["prete"], annulee: ["confirmee", "prete"] }[s];
+        if (!me || !avant) throw new Error("Changement de statut impossible");
+        const ids = db().order_items.filter(l => l.order_id === commande && l.vendor_id === me.id && avant.includes(l.status)).map(l => l.id);
+        if (!ids.length) throw new Error("Rien à changer : la commande a peut-être déjà été mise à jour");
+        const sauvegarde = JSON.stringify(db());
+        try { for (const id of ids) await this.statut(id, s, motif); }
+        catch (e) { Object.assign(db(), JSON.parse(sauvegarde)); sauver(); throw e; }   // tout ou rien, comme la base
+        return ids.length;
+      },
+      async payerCommande(commande) {
+        const me = await moi();
+        const l = db().order_items.filter(x => x.order_id === commande && x.vendor_id === me?.id && ["confirmee", "prete", "livree"].includes(x.status) && x.payment_status !== "paye");
+        if (!l.length) throw new Error("Rien à changer : le paiement est peut-être déjà noté");
+        for (const x of l) await this.paiement(x.id, true);
+        return l.length;
+      },
       async suivre(ref, tel) {
         const d = db(), t = tel.replace(/[^0-9+]/g, "");
         const o = d.orders.find(x => x.reference === ref.trim().toUpperCase() && x.phone === t);
@@ -286,7 +309,7 @@
         sauver();
       },
       async supprimerProduit(id) {
-        if (db().order_items.some(l => l.product_id === id && (l.status === "nouvelle" || l.status === "confirmee")))
+        if (db().order_items.some(l => l.product_id === id && ["nouvelle", "confirmee", "prete"].includes(l.status)))
           throw new Error("Ce produit a une commande en cours : masquez-le au lieu de le supprimer");
         if ((await moi())?.role !== "admin") {
           if (db().products.find(p => p.id === id)?.blocked) throw new Error("Produit bloqué : seul l'administrateur peut le supprimer");
@@ -299,9 +322,9 @@
         .map(l => Object.assign({}, l, { orders: db().orders.find(o => o.id === l.order_id) })).reverse()),
       async corriger(id, s, paye) {
         const l = mienne(id), p = db().products.find(x => x.id === l.product_id);
-        const retour = { confirmee: "nouvelle", livree: "confirmee", refusee: "nouvelle", annulee: "confirmee" };
+        const retour = { confirmee: "nouvelle", prete: "confirmee", livree: "prete", refusee: "nouvelle", annulee: "confirmee" };
         if (s !== l.status && retour[l.status] !== s) throw new Error("Correction impossible");
-        if (paye && !["confirmee", "livree"].includes(s)) throw new Error("Un paiement ne peut être noté que sur une commande confirmée ou livrée");
+        if (paye && !["confirmee", "prete", "livree"].includes(s)) throw new Error("Un paiement ne peut être noté que sur une commande confirmée, prête ou livrée");
         if (l.status === "livree" && s !== "livree" && l.commission > 0) throw new Error("Une commission est liée à cette livraison : contactez la boutique");
         if (l.status === "confirmee" && s === "nouvelle" && p) p.stock += l.quantity;
         if (l.status === "annulee" && s === "confirmee") {
@@ -316,7 +339,7 @@
       async supprimerLigne(id, stock) {
         await administrateur();
         const d = db(), l = d.order_items.find(x => x.id === id), p = d.products.find(x => x.id === l.product_id);
-        if (stock && p && ["confirmee", "livree"].includes(l.status)) p.stock += l.quantity;
+        if (stock && p && ["confirmee", "prete", "livree"].includes(l.status)) p.stock += l.quantity;
         noter(l, "", "", l.motif, "suppression");
         d.order_items = d.order_items.filter(x => x.id !== id);
         if (!d.order_items.some(x => x.order_id === l.order_id)) d.orders = d.orders.filter(o => o.id !== l.order_id);
@@ -337,6 +360,8 @@
         mienne(id);
         if (["refusee", "annulee"].includes(s) && String(motif || "").trim().length < 5) throw new Error("Indiquez le motif du refus ou de l'annulation");
         const l = db().order_items.find(x => x.id === id), p = db().products.find(x => x.id === l.product_id);
+        const permis = { nouvelle: ["confirmee", "refusee"], confirmee: ["prete", "annulee"], prete: ["livree", "annulee"] };
+        if (!(permis[l.status] || []).includes(s)) throw new Error("Changement de statut impossible");
         if (s === "confirmee") {
           if (!p || p.stock < l.quantity) throw new Error("Stock insuffisant : mettez à jour le stock du produit");
           p.stock -= l.quantity;
@@ -385,7 +410,7 @@
       },
       async paiement(id, paye) {
         const l = mienne(id);
-        if (!["confirmee", "livree"].includes(l.status)) throw new Error("Confirmez d'abord la commande");
+        if (!["confirmee", "prete", "livree"].includes(l.status)) throw new Error("Confirmez d'abord la commande");
         noter(l, l.status, paye ? "paye" : "non_paye", l.motif);
         l.payment_status = paye ? "paye" : "non_paye"; sauver();
       },

@@ -4,7 +4,10 @@
   "use strict";
   const { $, html, brut, poser, photo, dire, actions, formulaires, naviguer, unPays, numeroWa } = window.UI, PC = window.PAYS_CONFIG || {};
   const S = { moi: null, produits: [], lignes: [], categories: [], vendeurs: [], filtre: "toutes", onglet: "", demandes: [], signalements: [], vue: "miennes", pv: "moi", suivi: [], historique: [] };
-  const NOMS = { nouvelle: "Nouvelle", confirmee: "Confirmée", refusee: "Refusée", livree: "Livrée", annulee: "Annulée" };
+  const NOMS = { nouvelle: "Nouvelle", confirmee: "Confirmée", prete: "Prête à livrer", livree: "Livrée", refusee: "Refusée", annulee: "Annulée" };
+  /* Messages au client : les mêmes que les notifications (utilisés aussi pour « Prévenir sur WhatsApp »). */
+  const MSG_CLIENT = { nouvelle: "Votre commande a bien été reçue, le vendeur va la confirmer.", confirmee: "Votre commande a été confirmée par le vendeur.",
+    prete: "Votre commande est prête à être livrée.", livree: "Votre commande a été livrée.", refusee: "Désolé, votre commande a été refusée par le vendeur.", annulee: "Votre commande a été annulée par le vendeur." };
   const MOTIFS = {
     refusee: ["Produit plus disponible", "Livraison impossible à cette adresse", "Client injoignable", "Commande fausse ou en double"],
     annulee: ["Client injoignable à la livraison", "Le client a annulé", "Article refusé à la livraison", "Produit plus disponible"]
@@ -16,7 +19,7 @@
   const miennes = () => S.lignes.filter(l => l.vendor_id === S.moi.id);
   const autres = () => S.lignes.filter(l => l.vendor_id !== S.moi.id);
   const vueAutres = () => admin() && S.vue === "autres";
-  const affichees = () => (vueAutres() ? autres() : miennes()).filter(x => S.filtre === "toutes" || x.status === S.filtre);
+  const affichees = () => groupes(vueAutres() ? autres() : miennes()).filter(g => S.filtre === "toutes" || g.etape === S.filtre);
   let echecs = 0, bloqueJusque = 0;
 
   function connexion(zone) {
@@ -46,13 +49,31 @@
     [S.vendeurs, S.demandes, S.signalements] = admin() ? await Promise.all([DB.vendeurs(), DB.demandes(), DB.signalements()]) : [[S.moi], [], []];
     S.noms = admin() || S.onglet === "compte" ? await DB.changementsNom() : [];
     if (S.onglet === "suivi") [S.suivi, S.historique] = await Promise.all([DB.suivi(), DB.historique()]);
-    const pastilles = { commandes: miennes().filter(l => l.status === "nouvelle").length, demandes: S.demandes.filter(d => d.status === "en_attente").length + S.noms.filter(n => n.status === "en_attente").length, signalements: S.signalements.length };
+    const pastilles = { commandes: groupes(miennes()).filter(g => g.etape === "nouvelle").length, demandes: S.demandes.filter(d => d.status === "en_attente").length + S.noms.filter(n => n.status === "en_attente").length, signalements: S.signalements.length };
+    /* Sur téléphone : barre fine en haut, 5 onglets en bas, le reste dans « Plus ». Sur ordinateur : menu à gauche. */
+    if (new URLSearchParams(location.hash.split("?")[1] || "").get("cmd")) S.filtre = "toutes";
+    const BAS = [["tableau", "Accueil", ICONES.accueil], ["commandes", "Commandes", ICONES.commandes], ["produits", "Produits", ICONES.produits], ["commissions", "Commissions", ICONES.commissions]];
+    const reste = menu.filter(m => !BAS.some(b => b[0] === m[0])), dansPlus = reste.some(m => m[0] === S.onglet);
+    const aFaire = pastilles.commandes;
     poser(zone, html`<div class="espace">
       <aside><a class="logo-carte" href="#/"><img src="img/logo-horizontal.png" alt="${window.CONFIG.NOM}"></a>
         <p class="qui"><b>${S.moi.shop_name}</b><span>${admin() ? "Administrateur" : "Vendeur"}</span></p>
-        <nav>${menu.map(m => html`<a href="#/espace/${m[0]}" class="${m[0] === S.onglet ? "actif" : ""}">${m[1]}${pastilles[m[0]] ? html` <b class="pastille">${pastilles[m[0]]}</b>` : ""}</a>`)}</nav>
+        <nav aria-label="Menu de l'espace">${menu.map(m => html`<a href="#/espace/${m[0]}" class="${m[0] === S.onglet ? "actif" : ""}" ${m[0] === S.onglet ? brut('aria-current="page"') : ""}>${m[1]}${pastilles[m[0]] ? html` <b class="pastille">${pastilles[m[0]]}</b>` : ""}</a>`)}</nav>
         <a href="#/">Voir la boutique</a><button class="lien" data-action="deconnexion">Se déconnecter</button></aside>
-      <section class="plan">${vues[S.onglet]()}</section></div>`);
+      <header class="haut-mobile"><a href="#/espace/tableau" class="haut-logo" aria-label="Accueil de l'espace"><img src="img/icone.png" alt=""></a>
+        <p><b>${S.moi.shop_name}</b><span>${admin() ? "Administrateur" : "Vendeur"}</span></p>
+        <a class="cloche" href="#/espace/commandes" aria-label="${aFaire ? aFaire + " commande(s) à confirmer" : "Commandes"}">${ICONES.cloche}${aFaire ? html`<b class="pastille">${aFaire}</b>` : ""}</a></header>
+      <section class="plan">${vues[S.onglet]()}</section>
+      <nav class="onglets-bas" aria-label="Menu principal">${BAS.map(b => html`<a href="#/espace/${b[0]}" class="${b[0] === S.onglet ? "actif" : ""}" ${b[0] === S.onglet ? brut('aria-current="page"') : ""}>${b[2]}<span>${b[1]}</span>${pastilles[b[0]] ? html`<b class="pastille">${pastilles[b[0]]}</b>` : ""}</a>`)}
+        <button type="button" class="${dansPlus ? "actif" : ""}" data-action="plus-menu" aria-expanded="false" aria-controls="feuille-plus">${ICONES.plus}<span>Plus</span>${reste.some(m => pastilles[m[0]]) ? html`<b class="pastille">!</b>` : ""}</button></nav>
+      <div class="feuille" id="feuille-plus" hidden><div class="feuille-fond" data-action="plus-menu"></div><div class="feuille-corps" role="dialog" aria-label="Plus d'options">
+        ${reste.map(m => html`<a href="#/espace/${m[0]}" class="${m[0] === S.onglet ? "actif" : ""}">${m[1]}${pastilles[m[0]] ? html` <b class="pastille">${pastilles[m[0]]}</b>` : ""}</a>`)}
+        <a href="#/">Voir la boutique</a><button type="button" class="lien" data-action="deconnexion">Se déconnecter</button></div></div></div>`);
+    const cible = new URLSearchParams(location.hash.split("?")[1] || "").get("cmd");
+    if (cible && S.onglet === "commandes") {   // ouverture depuis une notification : la commande est mise en évidence
+      const el = [...zone.querySelectorAll("[data-ref]")].find(x => x.dataset.ref === cible);
+      if (el) { el.classList.add("surligne"); el.scrollIntoView({ block: "center" }); el.querySelector("button")?.focus({ preventScroll: true }); }
+    }
     if (S.onglet === "compte") majNotif();
     if (S.onglet === "tableau") majRappel();
   }
@@ -104,10 +125,63 @@
   const paysDe = id => ((id === S.moi?.id ? S.moi : S.vendeurs.find(x => x.id === id)) || {}).country || "SN";
   const devise = id => (PC.DEVISES || {})[unPays(paysDe(id)).devise] || "F CFA";
   const prix = (n, id) => Number(n).toLocaleString("fr-FR") + " " + devise(id === undefined ? S.moi?.id : id);
+  /* Icônes simples (traits), sans dépendance externe. */
+  const svg = d => brut('<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>');
+  const ICONES = {
+    accueil: svg('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>'),
+    commandes: svg('<path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>'),
+    produits: svg('<path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/>'),
+    commissions: svg('<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>'),
+    plus: svg('<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'),
+    cloche: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2z"/><path d="M10 20a2 2 0 0 0 4 0"/>')
+  };
+
+  /* ---- Une carte par commande : le vendeur fait avancer toute sa commande d'un seul bouton ---- */
+  const ORDRE = ["nouvelle", "confirmee", "prete", "livree"];
+  function groupes(lignes) {
+    const m = new Map();
+    lignes.forEach(l => { const k = l.order_id + "|" + l.vendor_id; if (!m.has(k)) m.set(k, { cle: k, order_id: l.order_id, vendor_id: l.vendor_id, o: l.orders || {}, lignes: [] }); m.get(k).lignes.push(l); });
+    return [...m.values()].map(g => {
+      const actives = g.lignes.filter(l => ORDRE.includes(l.status));
+      // étape de la commande = l'article le moins avancé ; refusée / annulée seulement si plus rien n'est en cours
+      g.etape = actives.length ? ORDRE.find(s => actives.some(l => l.status === s)) : g.lignes.every(l => l.status === "refusee") ? "refusee" : "annulee";
+      g.total = g.lignes.filter(l => !["refusee", "annulee"].includes(l.status)).reduce((t, l) => t + l.unit_price * l.quantity, 0);
+      g.aPayer = g.lignes.filter(l => ["confirmee", "prete", "livree"].includes(l.status) && !paye(l));
+      g.paye = g.lignes.some(l => ["confirmee", "prete", "livree"].includes(l.status)) && !g.aPayer.length;
+      return g;
+    });
+  }
+  const groupeDe = el => groupes(S.lignes).find(g => g.cle === el.dataset.cle);
+  const frise = e => ORDRE.includes(e) ? html`<ol class="frise" aria-label="Avancement">${[["confirmee", "Confirmée"], ["prete", "Prête"], ["livree", "Livrée"]].map(([s, n]) => html`<li class="${ORDRE.indexOf(e) >= ORDRE.indexOf(s) ? "fait" : ""}">${n}</li>`)}</ol>` : "";
+  const SUITE = { nouvelle: ["confirmee", "Confirmer la commande"], confirmee: ["prete", "Passer à : Prête à livrer"], prete: ["livree", "Passer à : Livrée"] };
+  function carteCommande(g) {
+    const o = g.o, mienne = g.vendor_id === S.moi.id, suite = SUITE[g.etape];
+    const tel = numeroWa(o.phone, paysDe(g.vendor_id)), n = g.lignes.length;
+    const lienSuivi = location.origin + location.pathname + "#/suivi?ref=" + o.reference;
+    const wa = "https://wa.me/" + tel + "?text=" + encodeURIComponent("Bonjour " + (o.customer_name || "") + ", votre commande " + o.reference + " sur EMarket : " + MSG_CLIENT[g.etape] + (g.paye ? " Paiement reçu, merci !" : "") + "\nSuivez-la ici : " + lienSuivi);
+    const annulable = ["confirmee", "prete"].includes(g.etape) && !g.lignes.some(l => ["confirmee", "prete"].includes(l.status) && paye(l));
+    return html`<article class="commande-carte groupe" data-ref="${o.reference}">
+      <header><b class="ref">${o.reference}</b><span class="etiquette ${g.etape}">${NOMS[g.etape]}</span>${g.aPayer.length || g.paye ? html`<span class="etiquette ${g.paye ? "livree" : "nouvelle"}">${g.paye ? "Payé" : "Non payé"}</span>` : ""}<time>${new Date(o.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</time></header>
+      ${frise(g.etape)}
+      <h3>${n} article${n > 1 ? "s" : ""} <strong>${prix(g.total, g.vendor_id)}</strong></h3>
+      <p><b>${o.customer_name}</b> · <a href="tel:${o.phone}">${o.phone}</a><br>${o.address}</p>
+      ${o.note ? html`<p class="note">« ${o.note} »</p>` : ""}${!mienne ? html`<p class="aide">Vendeur : ${nomVendeur(g.vendor_id)}</p>` : ""}
+      ${mienne ? html`<div class="actions-commande">
+        ${suite ? html`<button class="bouton grand" data-action="etape" data-cle="${g.cle}" data-statut="${suite[0]}">${suite[1]}</button>` : ""}
+        ${g.etape === "nouvelle" ? html`<button class="bouton clair" data-action="etape" data-cle="${g.cle}" data-statut="refusee">Refuser…</button>` : ""}
+        ${g.aPayer.length ? html`<button class="bouton clair" data-action="payer-commande" data-cle="${g.cle}">💰 Paiement reçu</button>` : ""}
+        <a class="bouton clair" href="${wa}" target="_blank" rel="noopener noreferrer">Prévenir sur WhatsApp</a>
+        ${annulable ? html`<button class="bouton danger" data-action="etape" data-cle="${g.cle}" data-statut="annulee">Annuler…</button>` : ""}</div>` : ""}
+      <details class="articles"><summary>Détail des articles (${n})</summary><ul>${g.lignes.map(l => html`<li><div><b>${l.quantity} × ${l.product_name}</b> <span>${montant(l)}</span></div>
+        <div class="etats"><span class="etiquette ${l.status}">${NOMS[l.status]}</span>${["confirmee", "prete", "livree"].includes(l.status) ? html`<span class="etiquette ${paye(l) ? "livree" : "nouvelle"}">${paye(l) ? "Payé" : "Non payé"}</span>` : ""}
+        ${mienne && l.status !== "nouvelle" ? html`<button class="lien" data-action="corriger" data-id="${l.id}">Modifier</button>` : ""}${admin() ? html`<button class="supprimer-historique" data-action="suppr-commande" data-id="${l.id}">Supprimer de l'historique</button>` : ""}</div>
+        ${["refusee", "annulee"].includes(l.status) && l.motif ? html`<p class="motif">Motif : ${l.motif}</p>` : ""}</li>`)}</ul></details></article>`;
+  }
+
   function commande(l) {
     const o = l.orders || {}, mienne = l.vendor_id === S.moi.id;
-    const suite = ({ nouvelle: [["confirmee", "Confirmer"], ["refusee", "Refuser"]], confirmee: [["livree", "Marquer livrée"], ["annulee", "Annuler"]] }[l.status] || []).filter(s => !(s[0] === "annulee" && paye(l)));
-    const suivi = ["confirmee", "livree"].includes(l.status);
+    const suite = ({ nouvelle: [["confirmee", "Confirmer"], ["refusee", "Refuser"]], confirmee: [["prete", "Prête à livrer"], ["annulee", "Annuler"]], prete: [["livree", "Marquer livrée"], ["annulee", "Annuler"]] }[l.status] || []).filter(s => !(s[0] === "annulee" && paye(l)));
+    const suivi = ["confirmee", "prete", "livree"].includes(l.status);
     const tel = numeroWa(o.phone, paysDe(l.vendor_id));
     return html`<article class="commande-carte">
       <header><span class="etiquette ${l.status}">${NOMS[l.status]}</span>${suivi ? html`<span class="etiquette ${paye(l) ? "livree" : "nouvelle"}">${paye(l) ? "Payé" : "Non payé"}</span>` : ""}<b>${o.reference}</b><time>${new Date(o.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}</time></header>
@@ -118,7 +192,7 @@
   }
 
   /* Retour en arrière autorisé depuis chaque état (mêmes règles que la base). */
-  const RETOURS = { confirmee: "nouvelle", livree: "confirmee", refusee: "nouvelle", annulee: "confirmee" };
+  const RETOURS = { confirmee: "nouvelle", prete: "confirmee", livree: "prete", refusee: "nouvelle", annulee: "confirmee" };
   const ligneDe = el => S.lignes.find(x => x.id === Number(el.dataset.id));
 
   function meilleures() {
@@ -206,25 +280,26 @@
         <div class="boutons">${p ? html`${boutonModeration(p)}<button class="bouton danger" data-action="suppr-produit" data-id="${p.id}">Supprimer</button>` : ""}<button class="bouton clair" data-action="classer" data-id="${s.id}">Classer</button></div></article>`;
     })}</div>` : vide("Aucun signalement à traiter.")}`,
     tableau() {
-      const mes = miennes(), produits = S.produits.filter(p => p.vendor_id === S.moi.id);
-      const n = s => mes.filter(l => l.status === s).length;
+      const mes = miennes(), produits = S.produits.filter(p => p.vendor_id === S.moi.id), cmd = groupes(mes);
+      const n = s => cmd.filter(g => g.etape === s).length;
+      const aTraiter = cmd.filter(g => ["nouvelle", "confirmee", "prete"].includes(g.etape)).sort((a, b) => ORDRE.indexOf(a.etape) - ORDRE.indexOf(b.etape) || new Date(a.o.created_at) - new Date(b.o.created_at));
       const ventes = mes.filter(l => l.status === "livree").reduce((t, l) => t + l.unit_price * l.quantity, 0);
       const bas = produits.filter(p => p.stock <= 3);
       return html`<h1>Bonjour, ${S.moi.shop_name}</h1>
         <div class="carte rappel" id="rappel-notif" hidden><p id="rappel-texte"><b>🔔 Soyez averti à chaque commande</b><br><span id="rappel-detail"></span></p>
           <div class="boutons"><button type="button" class="bouton" id="rappel-activer" data-action="notif-activer">Activer les notifications</button><button type="button" class="bouton" id="rappel-installer" data-action="installer" hidden>Télécharger l'application</button><button type="button" class="bouton clair" data-action="rappel-plus-tard">Plus tard</button></div></div>
-        <div class="chiffres"><div class="fort"><span>Nouvelles commandes</span><b>${n("nouvelle")}</b></div><div><span>À livrer</span><b>${n("confirmee")}</b></div><div><span>Produits</span><b>${produits.length}</b></div><div><span>En rupture</span><b>${produits.filter(p => !p.stock).length}</b></div><div><span>Ventes livrées</span><b>${prix(ventes)}</b></div><div><span>Livré, non payé</span><b>${prix(mes.filter(l => l.status === "livree" && !paye(l)).reduce((t, l) => t + l.unit_price * l.quantity, 0))}</b></div></div>
+        <div class="chiffres"><a class="fort" href="#/espace/commandes" data-action="filtre-lien" data-valeur="nouvelle"><span>À confirmer</span><b>${n("nouvelle")}</b></a><a href="#/espace/commandes" data-action="filtre-lien" data-valeur="confirmee"><span>À préparer</span><b>${n("confirmee")}</b></a><a href="#/espace/commandes" data-action="filtre-lien" data-valeur="prete"><span>Prêtes à livrer</span><b>${n("prete")}</b></a><div><span>Livré, non payé</span><b>${prix(mes.filter(l => l.status === "livree" && !paye(l)).reduce((t, l) => t + l.unit_price * l.quantity, 0))}</b></div><div><span>Ventes livrées</span><b>${prix(ventes)}</b></div><div><span>Produits</span><b>${produits.length}</b></div><div><span>En rupture</span><b>${produits.filter(p => !p.stock).length}</b></div></div>
+        <h2>À traiter</h2>${aTraiter.length ? html`<div class="liste">${aTraiter.slice(0, 4).map(carteCommande)}</div>${aTraiter.length > 4 ? html`<p><a href="#/espace/commandes">Voir les ${aTraiter.length} commandes à traiter →</a></p>` : ""}` : vide("Rien à traiter pour le moment.")}
         <h2>Meilleures ventes</h2>${meilleures()}
-        <h2>À traiter</h2>${n("nouvelle") ? html`<div class="liste">${mes.filter(l => l.status === "nouvelle").slice(0, 4).map(commande)}</div>` : vide("Aucune nouvelle commande.")}
         <h2>Stocks faibles</h2>${bas.length ? tableauProduits(bas) : vide("Tous vos stocks sont suffisants.")}`;
     },
     commandes() {
       const l = affichees(), ailleurs = vueAutres();
       return html`<div class="titre"><h1>Commandes</h1><div class="boutons"><button class="bouton clair" data-action="exporter">Exporter (Excel / CSV)</button><button class="bouton clair" data-action="actualiser">Actualiser</button></div></div>
         ${admin() ? html`<div class="filtres vues">${[["miennes", "Mes commandes", miennes().length], ["autres", "Autres vendeurs", autres().length]].map(v => html`<button class="${S.vue === v[0] ? "actif" : ""}" aria-pressed="${S.vue === v[0] ? "true" : "false"}" data-action="vue" data-valeur="${v[0]}">${v[1]} (${v[2]})</button>`)}</div>` : ""}
-        <div class="filtres">${[["toutes", "Toutes"], ...Object.entries(NOMS)].map(f => html`<button class="${S.filtre === f[0] ? "actif" : ""}" data-action="filtre" data-valeur="${f[0]}">${f[1]}</button>`)}</div>
-        <p class="aide">${ailleurs ? "Rien à faire ici : chaque vendeur traite ses commandes. Cette liste sert à suivre l'activité ou à supprimer un essai." : "Le stock diminue quand vous confirmez une commande, et revient si vous l'annulez. La livraison et le paiement se suivent séparément."}</p>
-        ${l.length ? html`<div class="liste">${l.map(commande)}</div>` : vide("Aucune commande dans cette liste.")}`;
+        <div class="filtres">${[["toutes", "Toutes"], ...Object.entries(NOMS)].map(f => html`<button class="${S.filtre === f[0] ? "actif" : ""}" aria-pressed="${S.filtre === f[0] ? "true" : "false"}" data-action="filtre" data-valeur="${f[0]}">${f[1]}</button>`)}</div>
+        <p class="aide">${ailleurs ? "Rien à faire ici : chaque vendeur traite ses commandes. Cette liste sert à suivre l'activité ou à supprimer un essai." : "Un bouton fait avancer toute la commande : Confirmée → Prête à livrer → Livrée. Le client est prévenu à chaque étape. Le stock diminue à la confirmation et revient en cas d'annulation."}</p>
+        ${l.length ? html`<div class="liste">${l.map(carteCommande)}</div>` : vide("Aucune commande dans cette liste.")}`;
     },
     produits() {
       /* L'administratrice voit d'abord ses propres produits ; la liste déroulante permet de consulter ceux d'un vendeur ou de tous. */
@@ -344,11 +419,11 @@
     return c;
   }
 
-  const tableauProduits = l => html`<div class="tableau"><table><thead><tr><th></th><th>Produit</th><th>Prix</th><th>Stock</th><th>Actions</th></tr></thead><tbody>
+  const tableauProduits = l => html`<div class="tableau produits-liste"><table><thead><tr><th></th><th>Produit</th><th>Prix</th><th>Stock</th><th>Actions</th></tr></thead><tbody>
     ${l.map(p => html`<tr data-nom="${p.name.toLowerCase()}" data-etat="${!p.stock ? "rupture" : p.stock <= 3 ? "faible" : ""} ${p.published ? "" : "masque"} ${p.blocked ? "bloque" : ""}"><td><img src="${photo(p.image)}" alt=""></td>
-      <td><b>${p.name}</b><br><small>${p.blocked ? "Bloqué : " + p.blocked_reason : p.published ? "En ligne" : "Masqué"}${admin() ? " · " + nomVendeur(p.vendor_id) : ""}</small></td><td>${prix(p.price, p.vendor_id)}</td>
-      <td><form data-form="stock" data-id="${p.id}" class="stock-form"><input type="number" name="stock" value="${p.stock}" min="0" max="100000" required aria-label="Stock de ${p.name}" class="${p.stock <= 3 ? "faible" : ""}"><button class="bouton clair">OK</button></form></td>
-      <td>${p.vendor_id === S.moi.id && p.published && !p.blocked ? html`<button class="bouton" data-action="partager" data-id="${p.id}">Partager</button> ` : ""}<button class="bouton clair" data-action="produit" data-id="${p.id}">Modifier</button> <button class="bouton danger" data-action="suppr-produit" data-id="${p.id}">Supprimer</button> ${admin() && p.vendor_id !== S.moi.id ? boutonModeration(p) : ""}</td></tr>`)}</tbody></table></div>`;
+      <td class="nom-produit"><b>${p.name}</b><br><small>${p.blocked ? "Bloqué : " + p.blocked_reason : p.published ? "En ligne" : "Masqué"}${admin() ? " · " + nomVendeur(p.vendor_id) : ""}</small></td><td class="prix-produit">${prix(p.price, p.vendor_id)}</td>
+      <td class="stock-produit"><form data-form="stock" data-id="${p.id}" class="stock-form"><input type="number" name="stock" value="${p.stock}" min="0" max="100000" required aria-label="Stock de ${p.name}" class="${p.stock <= 3 ? "faible" : ""}"><button class="bouton clair">OK</button></form></td>
+      <td class="actions-produit">${p.vendor_id === S.moi.id && p.published && !p.blocked ? html`<button class="bouton" data-action="partager" data-id="${p.id}">Partager</button> ` : ""}<button class="bouton clair" data-action="produit" data-id="${p.id}">Modifier</button> <button class="bouton danger" data-action="suppr-produit" data-id="${p.id}">Supprimer</button> ${admin() && p.vendor_id !== S.moi.id ? boutonModeration(p) : ""}</td></tr>`)}</tbody></table></div>`;
 
   const boutonModeration = p => p.blocked ? html`<button class="bouton clair" data-action="debloquer" data-id="${p.id}">Débloquer</button>`
     : html`<button class="bouton danger" data-action="bloquer" data-id="${p.id}">Bloquer</button>`;
@@ -403,7 +478,7 @@
   const cellule = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
   function exporter() {
     if (window.APERCU) return dire("L'export fonctionne dans la version téléchargée", true);
-    const l = affichees();
+    const l = affichees().flatMap(g => g.lignes);
     if (!l.length) return dire("Aucune commande à exporter", true);
     const lignes = [["Référence", "Date", "Livraison", "Paiement", "Produit", "Quantité", "Prix unitaire", "Montant", "Monnaie", "Client", "Téléphone", "Adresse", "Vendeur", "Motif"],
       ...l.map(x => [x.orders.reference, new Date(x.orders.created_at).toLocaleString("fr-FR"), NOMS[x.status], paye(x) ? "Payé" : "Non payé", x.product_name, x.quantity, x.unit_price, x.unit_price * x.quantity, devise(x.vendor_id),
@@ -437,6 +512,8 @@
     document.querySelectorAll("tr[data-nom]").forEach(r => { r.hidden = !r.dataset.nom.includes(mot) || (etat && !r.dataset.etat.split(" ").includes(etat)); });
   });
 
+  document.addEventListener("keydown", e => { const f = $("#feuille-plus"); if (e.key === "Escape" && f && !f.hidden) actions["plus-menu"](); });
+
   /* Vérifie chaque minute l'arrivée de nouvelles commandes, sans gêner une saisie en cours. */
   setInterval(async () => {
     const libre = () => location.hash.startsWith("#/espace") && S.moi && ["tableau", "commandes"].includes(S.onglet) && !document.hidden && !$("#fenetre").open && !document.activeElement?.matches("input,textarea,select");
@@ -457,6 +534,30 @@
     actualiser: () => agir(Promise.resolve(), "Liste actualisée"),
     vue: async el => { S.vue = el.dataset.valeur; await naviguer(true); },
     filtre: async el => { S.filtre = el.dataset.valeur; await naviguer(true); },
+    "filtre-lien": el => { S.filtre = el.dataset.valeur; if (location.hash === "#/espace/commandes") naviguer(true); else location.hash = "#/espace/commandes"; },   // ouvre « Commandes » déjà filtré
+    "plus-menu": el => {
+      const f = $("#feuille-plus"), b = $('[data-action="plus-menu"][aria-controls]'); if (!f) return;
+      f.hidden = !f.hidden; b?.setAttribute("aria-expanded", String(!f.hidden));
+      if (!f.hidden) f.querySelector("a,button")?.focus();
+    },
+    etape: el => {
+      const g = groupeDe(el), s = el.dataset.statut; if (!g) return;
+      const ref = g.o.reference, verbe = { confirmee: "Confirmer", prete: "Passer à « Prête à livrer »", livree: "Passer à « Livrée »", refusee: "Refuser", annulee: "Annuler" }[s];
+      if (MOTIFS[s]) return fenetre(verbe + " la commande " + ref, html`<p>${g.lignes.length} article(s) · ${g.o.customer_name}</p>
+        <form data-form="echec-commande" data-cle="${g.cle}" data-statut="${s}" class="formulaire">
+          <label>Motif (obligatoire)<select name="motif" required><option value="">Choisissez un motif</option>${[...MOTIFS[s], "Autre"].map(m => html`<option>${m}</option>`)}</select></label>
+          <label>Précision (obligatoire pour « Autre »)<textarea name="precision" maxlength="200" rows="3"></textarea></label>
+          <p class="aide">Le client sera prévenu. Le motif est enregistré et visible par la boutique ; une fausse déclaration entraîne la désactivation du compte.</p>
+          <button class="bouton grand">${s === "refusee" ? "Confirmer le refus" : "Confirmer l'annulation"}</button></form>`);
+      if (!confirm(verbe + " la commande " + ref + " ? Le client sera prévenu.")) return;
+      return agir(DB.avancer(g.order_id, s), s === "confirmee" ? "Commande confirmée" : "Commande passée à : " + NOMS[s]);
+    },
+    "payer-commande": el => {
+      const g = groupeDe(el); if (!g) return;
+      const somme = g.aPayer.reduce((t, l) => t + l.unit_price * l.quantity, 0);
+      if (!confirm("Confirmer que vous avez reçu " + prix(somme, g.vendor_id) + " pour la commande " + g.o.reference + " (espèces, Wave, Orange Money…) ? Le client sera prévenu.")) return;
+      return agir(DB.payerCommande(g.order_id), "Paiement enregistré");
+    },
     statut: el => {
       const l = ligneDe(el), verbe = { confirmee: "Confirmer", refusee: "Refuser", livree: "Marquer comme livrée", annulee: "Annuler" }[el.dataset.statut];
       const s = el.dataset.statut;
@@ -480,11 +581,11 @@
         <form data-form="correction" data-id="${l.id}" class="formulaire">
           <label>Livraison<select name="statut">${choix.map(c => html`<option value="${c}">${NOMS[c]}${c === l.status ? " (actuel)" : ""}</option>`)}</select></label>
           <label>Paiement<select name="paye"><option value="0">Non payé</option><option value="1" ${paye(l) ? brut("selected") : ""}>Payé</option></select></label>
-          <p class="aide">Un paiement se note uniquement sur une commande confirmée ou livrée. Le stock est ajusté automatiquement.</p>
+          <p class="aide">Pour corriger une erreur : la commande revient d'une étape, sans prévenir le client. Un paiement se note sur une commande confirmée, prête ou livrée. Le stock est ajusté automatiquement.</p>
           <button class="bouton grand">Enregistrer la modification</button></form>`);
     },
     "suppr-commande": el => {
-      const l = ligneDe(el), enStock = ["confirmee", "livree"].includes(l.status);
+      const l = ligneDe(el), enStock = ["confirmee", "prete", "livree"].includes(l.status);
       fenetre("Supprimer de l'historique", html`<p><b>${l.orders.reference}</b> · ${l.quantity} × ${l.product_name} · ${montant(l)}<br>${l.orders.customer_name} · ${NOMS[l.status]}</p>
         <form data-form="suppression" data-id="${l.id}" class="formulaire">
           ${enStock ? html`<label class="case"><input type="checkbox" name="stock" checked> Remettre la quantité en stock (pour un essai)</label>` : ""}
@@ -617,6 +718,14 @@
       if (!confirm("Confirmer la modification (" + changements.join(" ; ") + ") ?")) return;
       await DB.corriger(l.id, statut, regle);
       $("#fenetre").close(); await agir(Promise.resolve(), "Commande modifiée");
+    },
+    async "echec-commande"(f) {
+      const g = groupeDe(f), motif = f.elements.motif.value, precision = f.elements.precision.value.trim();
+      if (!g) throw new Error("Commande introuvable : actualisez la page");
+      if (!motif) throw new Error("Choisissez un motif");
+      if (motif === "Autre" && precision.length < 5) throw new Error("Précisez le motif (5 caractères minimum)");
+      await DB.avancer(g.order_id, f.dataset.statut, motif === "Autre" ? precision : motif + (precision ? " : " + precision : ""));
+      $("#fenetre").close(); await agir(Promise.resolve(), "Commande mise à jour");
     },
     async echec(f) {
       const motif = f.elements.motif.value, precision = f.elements.precision.value.trim();

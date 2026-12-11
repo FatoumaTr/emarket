@@ -261,11 +261,55 @@
         <div class="quantite"><button data-action="moins" data-id="${a.id}" aria-label="Retirer un">−</button><output>${a.qty}</output><button data-action="plus" data-id="${a.id}" aria-label="Ajouter un">+</button>
         <button class="retirer" data-action="retirer" data-id="${a.id}">Supprimer</button></div></div></li>`)}</ul>`;
 
-  const suivi = () => html`<div class="largeur suivi"><h1>Suivre ma commande</h1>
+  /* ---------- Commandes passées sur CE téléphone (gardées seulement sur l'appareil, 10 au plus, 60 jours) ---------- */
+  function mesCommandes() {
+    try {
+      const l = JSON.parse(localStorage.getItem("mes-commandes")) || [];
+      return l.filter(c => /^CMD-[A-Z0-9]{4,12}$/.test(c.ref) && Date.now() - c.date < 60 * 864e5).slice(0, 10);
+    } catch (e) { return []; }
+  }
+  function garderCommande(ref, tel) {
+    try { localStorage.setItem("mes-commandes", JSON.stringify([{ ref, tel, date: Date.now() }, ...mesCommandes().filter(c => c.ref !== ref)].slice(0, 10))); } catch (e) { /* tant pis */ }
+  }
+  const telDe = ref => mesCommandes().find(c => c.ref === ref)?.tel || "";
+
+  /* ---------- Notifications au client : « Me prévenir de l'avancement » ---------- */
+  const cleVapid = () => String(C.VAPID_PUBLIC_KEY || "");
+  const ios = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const installee = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const integre = () => /FBAN|FBAV|Instagram|WhatsApp|TikTok|musical_ly|Snapchat|Line\//i.test(navigator.userAgent);
+  const pushPossible = () => !!cleVapid() && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const octets = b64 => { const p = "=".repeat((4 - b64.length % 4) % 4), r = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+  const MSG_OK = "✓ Vous serez prévenu ici à chaque étape de cette commande.";
+  async function blocNotif(ref) {
+    const z = $("#notif-client"); if (!z) return;
+    const montrer = (texte, bouton) => poser(z, html`<div class="carte notif-client"><p>${texte}</p>${bouton ? html`<button class="bouton" data-action="suivi-activer" data-ref="${ref}">🔔 Me prévenir de l'avancement</button>` : ""}</div>`);
+    if (!telDe(ref)) return;
+    if (DEMO) return montrer("Démonstration : les notifications fonctionneront une fois le site relié à Supabase.");
+    if (integre()) return montrer("Pour être prévenu de l'avancement, ouvrez cette page dans Chrome ou Safari (menu ⋮ ou ⋯ puis « Ouvrir dans le navigateur »).");
+    if (ios() && !installee()) return montrer("Sur iPhone, pour être prévenu : touchez Partager ⬆️ puis « Sur l'écran d'accueil », ouvrez EMarket depuis l'icône, puis « Suivre ma commande ».");
+    if (!pushPossible()) return montrer("Ce navigateur ne peut pas afficher de notifications. Gardez votre référence pour suivre votre commande ici.");
+    if (Notification.permission === "denied") return montrer("Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur pour être prévenu.");
+    if (Notification.permission === "granted") {
+      // déjà autorisé sur ce téléphone : la commande est suivie automatiquement, sans rien demander
+      try { await abonnerIci(ref); return montrer(MSG_OK); } catch (e) { console.error(e); }
+    }
+    montrer("Recevez une notification quand le vendeur confirme, quand c'est prêt, à la livraison et au paiement.", true);
+  }
+  async function abonnerIci(ref) {
+    const r = await navigator.serviceWorker.ready;
+    const s = (await r.pushManager.getSubscription()) || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: octets(cleVapid()) });
+    await DB.abonnerSuivi(ref, telDe(ref), s.toJSON());
+  }
+
+  const merci = ref => html`<div class="largeur vide merci"><span class="coche">✓</span><h1>Merci, votre commande est enregistrée !</h1><p>Référence : <strong>${ref}</strong></p><p>Le vendeur va confirmer votre commande, puis vous appeler pour la livraison.</p><div id="notif-client" aria-live="polite"></div><div class="boutons"><a class="bouton" href="#/suivi?ref=${ref}">Suivre ma commande</a><a class="bouton clair" href="#/">Retour à l'accueil</a></div></div>`;
+
+  const suivi = q => { const ref = /^CMD-[A-Z0-9]{4,12}$/.test(q.get("ref") || "") ? q.get("ref") : "", miennes = mesCommandes(); return html`<div class="largeur suivi"><h1>Suivre ma commande</h1>
+    ${miennes.length ? html`<section class="mes-commandes"><h2>Mes commandes sur ce téléphone</h2><ul>${miennes.map(c => html`<li><a href="#/suivi?ref=${c.ref}" ${c.ref === ref ? brut('aria-current="true"') : ""}><b>${c.ref}</b><span>${new Date(c.date).toLocaleDateString("fr-FR", { dateStyle: "medium" })}</span></a></li>`)}</ul></section>` : ""}
     <p class="aide">Saisissez la référence reçue et le numéro de téléphone utilisé pour commander.</p>
-    <form data-form="suivi" class="formulaire ligne"><label>Référence<input name="ref" required maxlength="20" placeholder="CMD-XXXXXXXX"></label>
-      <label>Téléphone<input name="tel" type="tel" required maxlength="20"></label><button class="bouton">Voir l'état</button></form>
-    <div id="resultat" aria-live="polite"></div></div>`;
+    <form data-form="suivi" class="formulaire ligne"><label>Référence<input name="ref" required maxlength="20" placeholder="CMD-XXXXXXXX" value="${ref}"></label>
+      <label>Téléphone<input name="tel" type="tel" required maxlength="20" value="${telDe(ref)}"></label><button class="bouton">Voir l'état</button></form>
+    <div id="resultat" aria-live="polite"></div></div>`; };
 
   const devenirVendeur = () => html`<div class="largeur vendre">
     <h1>Devenir vendeur sur ${C.NOM}</h1>
@@ -373,8 +417,12 @@
         else if (parts[0] === "boutiques") poser(zone, boutiques(q));
         else if (parts[0] === "produit") poser(zone, fiche(Number(parts[1])));
         else if (parts[0] === "panier") poser(zone, panier());
-        else if (parts[0] === "merci") poser(zone, html`<div class="largeur vide merci"><span class="coche">✓</span><h1>Merci, votre commande est enregistrée !</h1><p>Référence : <strong>${(parts[1] || "").slice(0, 20)}</strong></p><p>Le vendeur vous appellera pour confirmer la livraison.</p><p>Notez cette référence : elle permet de suivre votre commande.</p><div class="boutons"><a class="bouton" href="#/suivi">Suivre ma commande</a><a class="bouton clair" href="#/">Retour à l'accueil</a></div></div>`);
-        else if (parts[0] === "suivi") poser(zone, suivi());
+        else if (parts[0] === "merci") { const ref = /^CMD-[A-Z0-9]{4,12}$/.test(parts[1] || "") ? parts[1] : ""; poser(zone, merci(ref)); blocNotif(ref); }
+        else if (parts[0] === "suivi") {
+          poser(zone, suivi(q));
+          const f = $('[data-form="suivi"]', zone);
+          if (f.elements.ref.value && f.elements.tel.value) formulaires.suivi(f).then(() => $("#resultat")?.scrollIntoView({ block: "start" })).catch(e => dire(e.message, true));   // clic sur une notification : la commande s'ouvre directement
+        }
         else if (parts[0] === "vendre") poser(zone, devenirVendeur());
         else if (parts[0] === "activer") poser(zone, activation(q));
         else poser(zone, accueil());
@@ -388,6 +436,13 @@
   }
 
   const actions = {
+    "suivi-activer": async el => {
+      const ref = el.dataset.ref;
+      if (await Notification.requestPermission() !== "granted") { await blocNotif(ref); return dire("Notifications refusées", true); }
+      el.disabled = true;
+      try { await abonnerIci(ref); poser($("#notif-client"), html`<div class="carte notif-client"><p>${MSG_OK}</p></div>`); dire("Notifications activées"); }
+      finally { el.disabled = false; }
+    },
     ajouter: el => { if (changer(Number(el.dataset.id), 1)) { dire("Ajouté au panier"); tiroir(true); } },
     "voir-photo": el => {
       if (!/^(img\/|https:\/\/|data:image\/(jpeg|png|webp);)/.test(el.dataset.src || "")) return;
@@ -423,11 +478,17 @@
     "recherche-boutique": f => { location.hash = "#/boutiques?q=" + encodeURIComponent(f.elements.q.value.trim()); },
     recherche: f => { location.hash = "#/boutique?q=" + encodeURIComponent(f.elements.q.value.trim()); },
     async suivi(f) {
-      const l = await DB.suivre(f.elements.ref.value, f.elements.tel.value);
-      const noms = { nouvelle: "En attente de confirmation", confirmee: "Confirmée, en préparation", refusee: "Refusée par le vendeur", livree: "Livrée", annulee: "Annulée" };
-      poser($("#resultat"), l.length ? html`<p>Commande du ${new Date(l[0].created_at).toLocaleDateString("fr-FR", { dateStyle: "long" })}</p>
-        <ul class="lignes">${l.map(x => html`<li><div><b>${x.quantity} × ${x.product_name}</b><span>${prix(x.unit_price * x.quantity, x.vendor_id)}</span><span class="etats"><span class="etiquette ${x.status}">Livraison : ${noms[x.status]}</span>${["confirmee", "livree"].includes(x.status) ? html`<span class="etiquette ${x.payment_status === "paye" ? "livree" : "nouvelle"}">Paiement : ${x.payment_status === "paye" ? "reçu" : "à faire"}</span>` : ""}</span></div></li>`)}</ul>`
+      const ref = f.elements.ref.value.trim().toUpperCase(), tel = f.elements.tel.value;
+      const l = await DB.suivre(ref, tel);
+      const noms = { nouvelle: "En attente de confirmation", confirmee: "Confirmée", prete: "Prête à livrer", refusee: "Refusée par le vendeur", livree: "Livrée", annulee: "Annulée" };
+      const ETAPES = ["confirmee", "prete", "livree"];
+      const frise = s => ETAPES.includes(s) || s === "nouvelle" ? html`<ol class="frise" aria-label="Avancement">${["Confirmée", "Prête à livrer", "Livrée"].map((n, i) => html`<li class="${i <= ETAPES.indexOf(s) ? "fait" : ""}">${n}</li>`)}</ol>` : "";
+      if (l.length) garderCommande(ref, tel);   // ce téléphone connaît maintenant cette commande
+      poser($("#resultat"), l.length ? html`<p>Commande <b>${ref}</b> du ${new Date(l[0].created_at).toLocaleDateString("fr-FR", { dateStyle: "long" })}</p>
+        <ul class="lignes">${l.map(x => html`<li><div><b>${x.quantity} × ${x.product_name}</b><span>${prix(x.unit_price * x.quantity, x.vendor_id)}</span>${frise(x.status)}<span class="etats"><span class="etiquette ${x.status}">${noms[x.status] || x.status}</span>${["confirmee", "prete", "livree"].includes(x.status) ? html`<span class="etiquette ${x.payment_status === "paye" ? "livree" : "nouvelle"}">Paiement : ${x.payment_status === "paye" ? "reçu ✓" : "à faire"}</span>` : ""}</span></div></li>`)}</ul>
+        ${l.some(x => !["livree", "refusee", "annulee"].includes(x.status) || (x.status === "livree" && x.payment_status !== "paye")) ? html`<div id="notif-client" aria-live="polite"></div>` : ""}`
         : html`<p class="vide">Aucune commande trouvée. Vérifiez la référence et le numéro.</p>`);
+      if (l.length) blocNotif(ref);
     },
     async candidature(f) {
       const reponses = new FormData(f), categories = reponses.getAll("categorie");
@@ -452,7 +513,7 @@
       const d = Object.fromEntries(new FormData(f));
       if (d.site) return; // robot
       const ref = await DB.commander({ nom: d.nom.trim(), tel: d.tel, adresse: d.adresse.trim(), note: d.note.trim(), articles: etat.panier.map(a => ({ id: a.id, qty: a.qty })) });
-      etat.panier = []; garderPanier(); location.hash = "#/merci/" + ref;
+      etat.panier = []; garderPanier(); garderCommande(ref, d.tel); location.hash = "#/merci/" + ref;
     }
   };
 
