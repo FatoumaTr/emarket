@@ -243,7 +243,7 @@
     if (!l.length) return html`<div class="largeur vide"><h1>Votre panier est vide</h1><a class="bouton" href="#/boutique">Faire mes achats</a></div>`;
     return html`<div class="largeur commande">
       <section><h1>Finaliser ma commande</h1>
-        <form data-form="commande" class="formulaire">
+        <form data-form="commande" class="formulaire"><h2 class="etape-form">Vos coordonnées de livraison</h2>
           <label>Prénom et nom<input name="nom" required minlength="2" maxlength="80" autocomplete="name"></label>
           <label>Téléphone / WhatsApp<input name="tel" type="tel" required minlength="9" maxlength="20" autocomplete="tel" placeholder="${unPays(lieu(vendeurPanier()).pays).code === "SN" ? "77 123 45 67" : "+" + unPays(lieu(vendeurPanier()).pays).indicatif + " …"}"></label>${unPays(lieu(vendeurPanier()).pays).code === "SN" ? "" : html`<p class="aide">Boutique : ${unPays(lieu(vendeurPanier()).pays).nom}. Si votre numéro est d'un autre pays, écrivez + puis l'indicatif de votre pays.</p>`}
           <label>Adresse de livraison<input name="adresse" required minlength="5" maxlength="200" autocomplete="street-address" placeholder="Quartier, rue, repère"></label>
@@ -252,14 +252,14 @@
           <p class="aide">Vos coordonnées sont transmises uniquement à la boutique et aux vendeurs de vos articles.</p>
           <button class="bouton grand">Valider la commande · ${prix(total(), vendeurPanier())}</button>
         </form></section>
-      <aside class="resume"><h2>Mon panier</h2>${lignesPanier()}<p class="total"><span>Total</span><strong>${prix(total(), vendeurPanier())}</strong></p><p class="aide">Paiement à la livraison. Les frais de livraison sont à convenir avec le vendeur.</p></aside>
+      <aside class="resume"><h2>Récapitulatif de ma commande</h2>${lignesPanier()}<p class="total"><span>Total</span><strong>${prix(total(), vendeurPanier())}</strong></p><p class="aide">Paiement à la livraison. Les frais de livraison sont à convenir avec le vendeur.</p></aside>
     </div>`;
   }
   const lignesPanier = () => html`<ul class="lignes">${articles().map(a => html`<li>
       <img src="${photo(a.p.image)}" alt="">
       <div><b>${a.p.name}</b><span>${prix(a.p.price, a.p.vendor_id)}</span>
-        <div class="quantite"><button data-action="moins" data-id="${a.id}" aria-label="Retirer un">−</button><output>${a.qty}</output><button data-action="plus" data-id="${a.id}" aria-label="Ajouter un">+</button>
-        <button class="retirer" data-action="retirer" data-id="${a.id}">Supprimer</button></div></div></li>`)}</ul>`;
+        <div class="quantite"><button type="button" data-action="moins" data-id="${a.id}" aria-label="Retirer un ${a.p.name}">−</button><output aria-live="polite" aria-label="Quantité">${a.qty}</output><button type="button" data-action="plus" data-id="${a.id}" aria-label="Ajouter un ${a.p.name}">+</button>
+        <button type="button" class="retirer" data-action="retirer" data-id="${a.id}">Supprimer</button></div></div></li>`)}</ul>`;
 
   /* ---------- Commandes passées sur CE téléphone (gardées seulement sur l'appareil, 10 au plus, 60 jours) ---------- */
   function mesCommandes() {
@@ -313,7 +313,15 @@
 
   const devenirVendeur = () => html`<div class="largeur vendre">
     <h1>Devenir vendeur sur ${C.NOM}</h1>
-    <section class="carte"><h2>À lire avant de répondre</h2><ol>
+    <p class="intro-vendre">Remplissez le formulaire en 3 minutes. La boutique étudie chaque demande, puis vous répond par e-mail et sur WhatsApp.</p>
+    <section class="carte essentiel"><h2>L'essentiel à savoir</h2><ul>
+      <li><b>Acceptation :</b> si votre demande est acceptée, un lien d'activation arrive par e-mail et sur WhatsApp. Pensez à vérifier vos courriers indésirables.</li>
+      <li><b>Commandes :</b> vous confirmez ou refusez chaque commande dans les 24 heures, puis vous la faites avancer jusqu'à la livraison. Le client est prévenu à chaque étape.</li>
+      ${window.GRATUIT ? html`<li><b>Lancement :</b> aucune commission jusqu'au ${window.GRATUIT.fin} inclus.</li>` : ""}
+      ${C.AFFICHER_TAUX ? html`<li><b>Commission :</b> ${C.COMMISSION} % sur chaque article livré, hors frais de livraison. Pour 15 000 F CFA vendus : ${prix(Math.round(15000 * C.COMMISSION / 100))}. Vous l'envoyez chaque lundi par Wave ou Orange Money.</li>`
+        : html`<li><b>Commission :</b> une petite commission sur chaque article livré, annoncée avant la fin du lancement. Vous l'envoyez chaque lundi par Wave ou Orange Money.</li>`}
+      <li><b>Sérieux :</b> produits autorisés et bien décrits, prix et stocks exacts, motif exact pour tout refus. Un compte qui ne respecte pas les règles peut être désactivé.</li></ul>
+      <details class="regles"><summary>Lire toutes les règles</summary><ol>
       <li>La boutique étudie chaque demande. Elle peut l'accepter ou la refuser.</li>
       <li>Si votre demande est acceptée, vous recevez un lien d'activation par e-mail et sur WhatsApp. Ouvrez-le pour créer votre accès. Pensez à vérifier vos courriers indésirables.</li>
       <li>Une fois accepté, vous publiez vos produits librement. La boutique peut masquer ou supprimer un produit interdit ou signalé.</li>
@@ -330,24 +338,31 @@
         : html`<li><b>Commission :</b> une petite commission sera prélevée sur chaque article livré, calculée sur son prix, hors frais de livraison. Le taux sera annoncé aux vendeurs avant la fin de la période de lancement.</li>`}
       <li><b>Chaque lundi</b>, vous envoyez à la boutique le cumul des commissions de la semaine précédente (lundi au dimanche), par Wave ou Orange Money, au numéro communiqué par la boutique. Le montant figure dans votre espace, rubrique « Commissions ».</li>
       <li>Vous marquez chaque article « Livré » le jour de la remise.</li>
-      <li>La boutique peut désactiver un compte qui ne respecte pas ces règles.</li></ol></section>
+      <li>La boutique peut désactiver un compte qui ne respecte pas ces règles.</li></ol></details></section>
     <form data-form="candidature" class="formulaire carte">
       <h2>Votre demande</h2>
-      <div class="deux"><label>Prénom et nom<input name="nom" required maxlength="80" autocomplete="name"></label><label>Adresse e-mail<input type="email" name="email" required maxlength="120" autocomplete="email"></label></div>
-      <label>Pays<select name="pays" required data-change="pays">${(PC.PAYS || []).map(x => html`<option value="${x.code}">${x.drapeau} ${x.nom}</option>`)}</select></label>
-      <div class="deux"><label>Téléphone / WhatsApp<input type="tel" name="telephone" required minlength="8" maxlength="20" autocomplete="tel" placeholder="77 123 45 67"></label><label>Quartier<input name="quartier" maxlength="80" placeholder="Votre quartier"></label></div>
-      <p class="aide" id="aide-tel">Pour le Sénégal, le numéro seul suffit. Pour un autre pays, ajoutez l'indicatif (ex. +223…).</p>
-      <div class="deux"><label id="zone-region">${champRegion("SN")}</label><label>Ville<input name="ville" required maxlength="80" placeholder="Ex. Thiénaba"></label></div>
-      <label>Nom de votre boutique<input name="boutique" required minlength="2" maxlength="60"></label>
-      <fieldset class="choix-categories"><legend>Vos catégories (plusieurs choix possibles)</legend>
-        ${etat.categories.map(c => html`<label class="case"><input type="checkbox" name="categorie" value="${c.name}"> ${c.name}</label>`)}</fieldset>
-      <label>Quels produits voulez-vous vendre ?<textarea name="produits" required minlength="10" maxlength="800" rows="3"></textarea></label>
-      <label>Où vendez-vous aujourd'hui ?<select name="experience" required><option value="">Choisir</option><option>Statut WhatsApp</option><option>Réseaux sociaux</option><option>Boutique ou marché</option><option>Je débute</option></select></label>
-      <label>Comment livrez-vous ?<input name="livraison" required maxlength="200" placeholder="Moi-même, livreur, retrait sur place…"></label>
+      <fieldset class="groupe-form"><legend>Vos coordonnées</legend>
+        <label>Prénom et nom<input name="nom" required maxlength="80" autocomplete="name"></label>
+        <label>Adresse e-mail<input type="email" name="email" required maxlength="120" autocomplete="email"></label>
+        <label>Téléphone / WhatsApp<input type="tel" name="telephone" required minlength="8" maxlength="20" autocomplete="tel" placeholder="77 123 45 67"></label>
+        <p class="aide" id="aide-tel">Pour le Sénégal, le numéro seul suffit. Pour un autre pays, ajoutez l'indicatif (ex. +223…).</p></fieldset>
+      <fieldset class="groupe-form"><legend>Où êtes-vous ?</legend>
+        <label>Pays<select name="pays" required data-change="pays">${(PC.PAYS || []).map(x => html`<option value="${x.code}">${x.drapeau} ${x.nom}</option>`)}</select></label>
+        <label id="zone-region">${champRegion("SN")}</label>
+        <label>Ville<input name="ville" required maxlength="80" placeholder="Ex. Thiénaba"></label>
+        <label>Quartier<input name="quartier" maxlength="80" placeholder="Votre quartier"></label></fieldset>
+      <fieldset class="groupe-form"><legend>Votre boutique</legend>
+        <label>Nom de votre boutique<input name="boutique" required minlength="2" maxlength="60"></label>
+        <fieldset class="choix-categories"><legend>Vos catégories (plusieurs choix possibles)</legend>
+          ${etat.categories.map(c => html`<label class="case"><input type="checkbox" name="categorie" value="${c.name}"> ${c.name}</label>`)}
+          <label class="case"><input type="checkbox" name="categorie" value="__autre" data-change="autre-categorie"> Autre (ma catégorie n'est pas dans la liste)</label>
+          <label class="autre-categorie" hidden>Précisez votre catégorie<input name="autre_categorie" maxlength="60" placeholder="Ex. Tissus, bijoux, jus naturels…" autocomplete="off"></label></fieldset>
+        <label>Quels produits voulez-vous vendre ?<textarea name="produits" required minlength="10" maxlength="800" rows="3"></textarea></label>
+        <label>Où vendez-vous aujourd'hui ?<select name="experience" required><option value="">Choisir</option><option>Statut WhatsApp</option><option>Réseaux sociaux</option><option>Boutique ou marché</option><option>Je débute</option></select></label>
+        <label>Comment livrez-vous ?<input name="livraison" required maxlength="200" placeholder="Moi-même, livreur, retrait sur place…"></label></fieldset>
       <label class="piege" aria-hidden="true">Ne pas remplir<input name="bot-field" tabindex="-1" autocomplete="off"></label>
-      <label class="case"><input type="checkbox" name="accord" value="oui" required> J'ai lu et j'accepte les règles ci-dessus</label>
-      <p class="aide">Vos réponses sont enregistrées et envoyées à la boutique pour étudier votre demande.</p>
-      <p class="aide">Si votre demande est acceptée, vous recevrez <b>un e-mail</b> et <b>un message sur votre numéro</b> (WhatsApp ou SMS). Pensez à vérifier vos courriers indésirables.</p>
+      <label class="case consentement"><input type="checkbox" name="accord" value="oui" required> <span>J'ai lu les règles ci-dessus et je les accepte.</span></label>
+      <p class="aide">Vos réponses sont envoyées à la boutique uniquement pour étudier votre demande. Si elle est acceptée, vous recevrez <b>un e-mail</b> et <b>un message sur votre numéro</b> (WhatsApp ou SMS).</p>
       <button class="bouton grand">Envoyer ma demande</button>
     </form></div>`;
 
@@ -491,9 +506,15 @@
       if (l.length) blocNotif(ref);
     },
     async candidature(f) {
-      const reponses = new FormData(f), categories = reponses.getAll("categorie");
+      const reponses = new FormData(f);
+      let categories = reponses.getAll("categorie");
+      if (categories.includes("__autre")) {
+        const autre = String(reponses.get("autre_categorie") || "").trim().replace(/\s+/g, " ");
+        if (autre.length < 2) throw new Error("Précisez votre catégorie dans le champ « Autre »");
+        categories = categories.filter(c => c !== "__autre").concat("Autre : " + autre);
+      }
       if (!categories.length) throw new Error("Cochez au moins une catégorie");
-      const d = Object.fromEntries(reponses);
+      const d = Object.fromEntries(reponses); delete d.autre_categorie;
       // hors Sénégal : le numéro est enregistré avec son indicatif (+223…), pour que WhatsApp fonctionne
       if (d.pays && d.pays !== "SN" && !String(d.telephone).trim().startsWith("+")) d.telephone = "+" + numeroWa(d.telephone, d.pays);
       await DB.demanderVendeur({ ...d, categorie: categories.join(", ") });
@@ -542,6 +563,10 @@
         const u = new URLSearchParams(); const o = { q: z.dataset.q, pays: v("pays"), region: el.name === "pays" ? "" : v("region"), ville: el.name === "ville" ? v("ville") : "" };
         Object.entries(o).forEach(([k, x]) => { if (x) u.set(k, x); });
         location.hash = "#/boutiques" + (String(u) ? "?" + String(u) : "");
+      }
+      if (el.dataset.change === "autre-categorie") {
+        const z = el.closest(".choix-categories").querySelector(".autre-categorie"); z.hidden = !el.checked;
+        z.querySelector("input").required = el.checked; if (el.checked) z.querySelector("input").focus();
       }
       if (el.dataset.change === "pays") {
         const f = el.form, pays = unPays(el.value);

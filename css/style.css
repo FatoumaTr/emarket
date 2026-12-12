@@ -248,3 +248,27 @@ dialog .titre{flex-wrap:nowrap;align-items:flex-start}
   .produits-liste .actions-produit{display:flex;flex-wrap:wrap;gap:8px;padding-top:8px;border-top:1px solid var(--trait);margin-top:4px}.produits-liste .actions-produit .bouton{flex:1 1 auto;padding:8px 12px;font-size:.88rem}
   .espace-actif #message{bottom:calc(84px + env(safe-area-inset-bottom))}
 }
+
+/* ===== Livraison 2 : parcours d'achat et « Devenir vendeur » ===== */
+.quantite button{width:44px;height:44px;font-size:1.25rem;line-height:1;display:grid;place-items:center}
+.quantite output{min-width:2ch;text-align:center;font-weight:700}
+.quantite .retirer{min-height:44px;padding:0 6px;text-decoration:underline}
+.formulaire .case{min-height:44px}.formulaire .case input{width:24px;height:24px;flex:none}
+.etape-form{margin:0;font-size:1.15rem}
+.boutons.confirmation{display:grid;gap:10px;margin-top:14px}
+.intro-vendre{color:var(--gris);margin-top:-8px}
+.essentiel ul{display:grid;gap:10px;padding-left:20px;margin:0 0 14px}
+.regles summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;text-decoration:underline}
+.regles[open] summary{margin-bottom:8px}
+.groupe-form{border:0;padding:0;margin:0;min-width:0;display:grid;gap:15px;padding-top:18px;border-top:1px solid var(--trait)}
+.groupe-form>legend{font:800 1.05rem "Bricolage Grotesque",sans-serif;padding:0 0 4px}
+.groupe-form .choix-categories{margin:0}
+.consentement{padding:12px 14px;background:var(--fond);border-radius:14px;font-weight:700}
+@media(max-width:760px){
+  /* le client voit d'abord ce qu'il achète, puis remplit ses coordonnées */
+  .commande{gap:20px}.commande .resume{order:-1}
+  .formulaire input,.formulaire select,.formulaire textarea{min-height:48px}
+  .formulaire input[type=checkbox]{min-height:24px}
+  .vendre{margin-top:20px}
+}
+.autre-categorie{display:grid;gap:5px;margin-top:6px;font-weight:700;font-size:.92rem}.autre-categorie[hidden]{display:none}

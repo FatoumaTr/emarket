@@ -443,6 +443,19 @@
       ${n ? html`<div class="boutons"><a class="bouton" href="https://wa.me/${n}?text=${encodeURIComponent(message)}" target="_blank" rel="noopener noreferrer">Envoyer par WhatsApp</a> <a class="bouton clair" href="sms:+${n}?body=${encodeURIComponent(message)}">Envoyer par SMS</a></div>` : ""}`);
   }
 
+  /* Confirmation intégrée à la page : le navigateur peut bloquer les fenêtres « confirm », pas celle-ci. */
+  function demander(texte, libelle = "Confirmer") {
+    return new Promise(fin => {
+      const d = $("#fenetre"); let rendu = false;
+      const rendre = v => { if (rendu) return; rendu = true; d.removeEventListener("close", annule); fin(v); };
+      const annule = () => rendre(false);
+      fenetre("Confirmation", html`<p>${texte}</p><div class="boutons confirmation"><button type="button" class="bouton grand" data-oui>${libelle}</button><button type="button" class="bouton clair grand" data-non>Annuler</button></div>`);
+      d.addEventListener("close", annule);
+      d.querySelector("[data-oui]").addEventListener("click", () => { rendre(true); d.close(); });
+      d.querySelector("[data-non]").addEventListener("click", () => d.close());
+      d.querySelector("[data-oui]").focus();
+    });
+  }
   function fenetre(titre, corps) {
     const d = $("#fenetre");
     document.body.append($("#message"));
@@ -526,7 +539,7 @@
   }, 60000);
 
   Object.assign(actions, {
-    "commission-recue": el => { if (confirm("Confirmer que vous avez reçu cette commission ?")) return agir(DB.payerCommissions(el.dataset.ids.split(",").map(Number)), "Commission enregistrée"); },
+    "commission-recue": async el => { if (await demander("Confirmer que vous avez reçu cette commission ?")) return agir(DB.payerCommissions(el.dataset.ids.split(",").map(Number)), "Commission enregistrée"); },
     exporter,
     essai: async el => { await DB.connexion(el.dataset.email, ""); location.hash = "#/espace/tableau"; await naviguer(); },
     deconnexion: async () => { await DB.deconnexion(); location.hash = "#/espace"; await naviguer(); },
@@ -540,7 +553,7 @@
       f.hidden = !f.hidden; b?.setAttribute("aria-expanded", String(!f.hidden));
       if (!f.hidden) f.querySelector("a,button")?.focus();
     },
-    etape: el => {
+    etape: async el => {
       const g = groupeDe(el), s = el.dataset.statut; if (!g) return;
       const ref = g.o.reference, verbe = { confirmee: "Confirmer", prete: "Passer à « Prête à livrer »", livree: "Passer à « Livrée »", refusee: "Refuser", annulee: "Annuler" }[s];
       if (MOTIFS[s]) return fenetre(verbe + " la commande " + ref, html`<p>${g.lignes.length} article(s) · ${g.o.customer_name}</p>
@@ -549,16 +562,16 @@
           <label>Précision (obligatoire pour « Autre »)<textarea name="precision" maxlength="200" rows="3"></textarea></label>
           <p class="aide">Le client sera prévenu. Le motif est enregistré et visible par la boutique ; une fausse déclaration entraîne la désactivation du compte.</p>
           <button class="bouton grand">${s === "refusee" ? "Confirmer le refus" : "Confirmer l'annulation"}</button></form>`);
-      if (!confirm(verbe + " la commande " + ref + " ? Le client sera prévenu.")) return;
+      if (!await demander(verbe + " la commande " + ref + " ? Le client sera prévenu.")) return;
       return agir(DB.avancer(g.order_id, s), s === "confirmee" ? "Commande confirmée" : "Commande passée à : " + NOMS[s]);
     },
-    "payer-commande": el => {
+    "payer-commande": async el => {
       const g = groupeDe(el); if (!g) return;
       const somme = g.aPayer.reduce((t, l) => t + l.unit_price * l.quantity, 0);
-      if (!confirm("Confirmer que vous avez reçu " + prix(somme, g.vendor_id) + " pour la commande " + g.o.reference + " (espèces, Wave, Orange Money…) ? Le client sera prévenu.")) return;
+      if (!await demander("Confirmer que vous avez reçu " + prix(somme, g.vendor_id) + " pour la commande " + g.o.reference + " (espèces, Wave, Orange Money…) ? Le client sera prévenu.")) return;
       return agir(DB.payerCommande(g.order_id), "Paiement enregistré");
     },
-    statut: el => {
+    statut: async el => {
       const l = ligneDe(el), verbe = { confirmee: "Confirmer", refusee: "Refuser", livree: "Marquer comme livrée", annulee: "Annuler" }[el.dataset.statut];
       const s = el.dataset.statut;
       if (MOTIFS[s]) return fenetre(verbe + " la commande", html`<p>${l.orders.reference} · ${l.quantity} × ${l.product_name}</p>
@@ -567,12 +580,12 @@
           <label>Précision (obligatoire pour « Autre »)<textarea name="precision" maxlength="200" rows="3"></textarea></label>
           <p class="aide">Le motif est enregistré et visible par la boutique. Une fausse déclaration entraîne la désactivation du compte.</p>
           <button class="bouton grand">${s === "refusee" ? "Confirmer le refus" : "Confirmer l'annulation"}</button></form>`);
-      if (!confirm(verbe + " la commande " + l.orders.reference + " (" + l.product_name + ") ?")) return;
+      if (!await demander(verbe + " la commande " + l.orders.reference + " (" + l.product_name + ") ?")) return;
       return agir(DB.statut(l.id, el.dataset.statut), "Commande mise à jour");
     },
-    paiement: el => {
+    paiement: async el => {
       const l = ligneDe(el);
-      if (!confirm("Confirmer que vous avez reçu " + montant(l) + " pour la commande " + l.orders.reference + " (espèces, Wave, Orange Money…) ?")) return;
+      if (!await demander("Confirmer que vous avez reçu " + montant(l) + " pour la commande " + l.orders.reference + " (espèces, Wave, Orange Money…) ?")) return;
       return agir(DB.paiement(l.id, true), "Paiement enregistré");
     },
     corriger: el => {
@@ -611,26 +624,26 @@
       catch { c.focus(); c.select(); if (!document.execCommand("copy")) throw new Error("Copie impossible : sélectionnez le texte et copiez-le"); }
       dire("Copié");
     },
-    "suppr-demande": el => {
+    "suppr-demande": async el => {
       const d = S.demandes.find(x => x.id === Number(el.dataset.id));
-      if (confirm("Supprimer définitivement la demande de « " + d.shop_name + " » ?" + (d.status === "acceptee" ? " Le compte vendeur reste en place." : ""))) return agir(DB.supprimerDemande(d.id), "Demande supprimée");
+      if (await demander("Supprimer définitivement la demande de « " + d.shop_name + " » ?" + (d.status === "acceptee" ? " Le compte vendeur reste en place." : ""))) return agir(DB.supprimerDemande(d.id), "Demande supprimée");
     },
     accepter: async el => {
-      if (!confirm("Accepter cette demande et créer le compte vendeur ?")) return;
+      if (!await demander("Accepter cette demande et créer le compte vendeur ?")) return;
       const d = S.demandes.find(x => x.id === Number(el.dataset.id));
       el.disabled = true;
       try { await annoncer(await DB.decider(d.id, "accepter"), "Vendeur accepté", d.phone, d.country); } finally { el.disabled = false; }
     },
     refuser: el => fenetre("Refuser la demande", html`<form data-form="refus" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif envoyé au candidat (facultatif)<textarea name="motif" maxlength="300" rows="3"></textarea></label><button class="bouton">Confirmer le refus</button></form>`),
-    "nom-accepter": async el => { if (confirm("Accepter ce changement de nom ? Le lien de la boutique changera.")) await agir(DB.deciderNom(Number(el.dataset.id), true, ""), "Nom changé"); },
+    "nom-accepter": async el => { if (await demander("Accepter ce changement de nom ? Le lien de la boutique changera.")) await agir(DB.deciderNom(Number(el.dataset.id), true, ""), "Nom changé"); },
     "nom-refuser": el => fenetre("Refuser le changement de nom", html`<form data-form="nom-refus" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif du refus (obligatoire, visible par le vendeur)<textarea name="motif" required minlength="3" maxlength="300" rows="3"></textarea></label><button class="bouton">Confirmer le refus</button></form>`),
     relancer: async el => { const v = S.vendeurs.find(x => x.id === el.dataset.id); await annoncer(await DB.relancer(v.id), "Lien créé", v.phone, v.country); },
     bloquer: el => fenetre("Bloquer le produit", html`<form data-form="blocage" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif affiché au vendeur<input name="motif" required minlength="3" maxlength="300"></label><button class="bouton">Bloquer</button></form>`),
     debloquer: el => agir(DB.moderer(Number(el.dataset.id), false, ""), "Produit débloqué : le vendeur peut le republier"),
     classer: el => agir(DB.classer(Number(el.dataset.id)), "Signalement classé"),
     activer: el => agir(DB.activerVendeur(el.dataset.id, el.dataset.actif === "1"), "Vendeur mis à jour"),
-    "suppr-produit": el => { if (confirm("Supprimer définitivement ce produit ?")) return agir(DB.supprimerProduit(Number(el.dataset.id)), "Produit supprimé"); },
-    "suppr-categorie": el => { if (confirm("Supprimer cette catégorie ?")) return agir(DB.supprimerCategorie(Number(el.dataset.id)).then(() => ranger()), "Catégorie supprimée"); },
+    "suppr-produit": async el => { if (await demander("Supprimer définitivement ce produit ?")) return agir(DB.supprimerProduit(Number(el.dataset.id)), "Produit supprimé"); },
+    "suppr-categorie": async el => { if (await demander("Supprimer cette catégorie ?")) return agir(DB.supprimerCategorie(Number(el.dataset.id)).then(() => ranger()), "Catégorie supprimée"); },
     produit: el => {
       const p = S.produits.find(x => x.id === Number(el.dataset.id)) || {};
       fenetre(p.id ? "Modifier le produit" : "Nouveau produit", html`<form data-form="produit" data-id="${p.id || ""}" class="formulaire" novalidate>
@@ -665,7 +678,7 @@
   });
 
   Object.assign(actions, {
-    partager: el => {
+    partager: async el => {
       const p = S.produits.find(x => x.id === Number(el.dataset.id)); if (!p) return;
       const photos = [p.image, ...(p.images || [])].filter(Boolean);
       fenetre("Partager ce produit", html`<p class="aide"><b>${p.name}</b> : publiez cette image sur votre statut WhatsApp, Instagram, TikTok ou Facebook. Vos clients voient la photo et le prix, puis touchent le lien pour commander.</p>
@@ -715,7 +728,7 @@
       const l = ligneDe(f), statut = f.elements.statut.value, regle = f.elements.paye.value === "1";
       if (statut === l.status && regle === paye(l)) throw new Error("Aucun changement à enregistrer");
       const changements = [statut !== l.status && "livraison : " + NOMS[l.status] + " → " + NOMS[statut], regle !== paye(l) && "paiement : " + (regle ? "Payé" : "Non payé")].filter(Boolean);
-      if (!confirm("Confirmer la modification (" + changements.join(" ; ") + ") ?")) return;
+      if (!await demander("Confirmer la modification (" + changements.join(" ; ") + ") ?")) return;
       await DB.corriger(l.id, statut, regle);
       $("#fenetre").close(); await agir(Promise.resolve(), "Commande modifiée");
     },
