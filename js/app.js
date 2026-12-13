@@ -100,7 +100,7 @@
       </div></nav>`);
     poser($("#pied"), html`
       <div class="largeur colonnes">
-        <div><p class="logo-carte"><img src="img/logo-complet.png" alt="${C.NOM}"></p><p>${C.SLOGAN}.</p></div>
+        <div><p class="logo-carte"><img src="img/logo-complet.png" alt="${C.NOM}"></p><p>${C.SLOGAN}</p></div>
         <div><h3>Rayons</h3>${etat.rayons.slice(0, 5).map(c => html`<a href="#/boutique?cat=${c.id}">${c.name}</a>`)}</div>
         <div><h3>Contact</h3><p>${C.VILLE}</p>${/^\d{9,15}$/.test(numeroBoutique) ? html`<a href="https://wa.me/${numeroBoutique}" target="_blank" rel="noopener noreferrer">Écrire sur WhatsApp</a>` : ""}<a href="#/suivi">Suivre ma commande</a><a href="#/vendre">Devenir vendeur</a><a href="#/espace">Espace vendeur</a></div>
       </div>
@@ -130,6 +130,11 @@
 
   function accueil() {
     const promos = etat.produits.filter(p => p.old_price > p.price && p.stock > 0).slice(0, 4);
+    // bandeau qui défile : les promotions d'abord, puis le reste
+    const defilant = etat.produits.filter(p => p.stock > 0 && p.image).sort((x, y) => (y.old_price > y.price) - (x.old_price > x.price)).slice(0, 12);
+    const remiseDe = p => p.old_price > p.price ? Math.round((1 - p.price / p.old_price) * 100) : 0;
+    const unArticle = p => html`<a class="defile-item" href="#/produit/${p.id}"><span class="defile-photo"><img src="${photo(p.image)}" alt="${p.name}" loading="lazy">${remiseDe(p) ? html`<span class="remise">-${remiseDe(p)}%</span>` : ""}</span><span class="defile-nom">${p.name}</span><span class="defile-prix">${prix(p.price, p.vendor_id)}</span></a>`;
+    const uneCopie = p => html`<a class="defile-item" href="#/produit/${p.id}" tabindex="-1" aria-hidden="true"><span class="defile-photo"><img src="${photo(p.image)}" alt="" loading="lazy">${remiseDe(p) ? html`<span class="remise">-${remiseDe(p)}%</span>` : ""}</span><span class="defile-nom">${p.name}</span><span class="defile-prix">${prix(p.price, p.vendor_id)}</span></a>`;
     // la bannière montre 4 rayons, en priorité ceux qui ont une vraie photo
     const aPhoto = c => !String(c.image).startsWith("img/");
     const vedettes = [...etat.rayons.filter(aPhoto), ...etat.rayons.filter(c => !aPhoto(c))].slice(0, 4);
@@ -145,6 +150,10 @@
           ${vedettes.map((c, i) => html`<a class="flotte f${i + 1}" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt=""><span>${c.name}</span></a>`)}
         </div>
       </div></section>
+      ${defilant.length ? html`<section class="defile" aria-label="Quelques articles du moment">
+        <div class="largeur defile-tete"><h2>Nos articles du moment</h2><button type="button" class="defile-pause" data-action="defile-pause" aria-pressed="false">Pause</button></div>
+        <div class="defile-fenetre"><div class="defile-piste">${defilant.map(unArticle)}${defilant.map(uneCopie)}</div></div>
+      </section>` : ""}
       <section class="largeur bloc" id="rayons"><h2>Nos rayons</h2>
         <div class="categories">${etat.rayons.map(c => html`<a class="categorie apparait" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt="" loading="lazy"><span>${c.name}</span></a>`)}</div>
       </section>
@@ -459,6 +468,10 @@
       finally { el.disabled = false; }
     },
     ajouter: el => { if (changer(Number(el.dataset.id), 1)) { dire("Ajouté au panier"); tiroir(true); } },
+    "defile-pause": el => {
+      const zone = el.closest(".defile"), pause = zone.classList.toggle("pause");
+      el.setAttribute("aria-pressed", String(pause)); el.textContent = pause ? "Reprendre" : "Pause";
+    },
     "voir-photo": el => {
       if (!/^(img\/|https:\/\/|data:image\/(jpeg|png|webp);)/.test(el.dataset.src || "")) return;
       const g = el.closest(".galerie");
