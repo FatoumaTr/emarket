@@ -22,7 +22,6 @@
     if (!p.published) return pb; // un brouillon masqué peut être complété plus tard
     if ((p.name || "").trim().length < 3) pb.push("Nom de 3 caractères minimum");
     if ((p.description || "").trim().length < 20) pb.push("Description de 20 caractères minimum");
-    if (p.price < 50) pb.push("Prix de 50 F CFA minimum");
     if (p.old_price && p.old_price <= p.price) pb.push("Le prix en promotion doit être inférieur au prix normal");
     if (!aUnePhoto) pb.push("Ajoutez une photo du produit");
     return pb;

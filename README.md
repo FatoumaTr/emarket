@@ -69,7 +69,7 @@ L'installation est impossible depuis le fichier ouvert directement sur l'ordinat
 
 ## Publication et modération
 - Publication immédiate si le contrôle automatique réussit : nom (3 caractères), description (20), catégorie,
-  prix (50 F minimum), ancien prix supérieur au prix, stock de 0 à 100 000, photo envoyée depuis le formulaire.
+  prix (1 minimum, dans la monnaie du vendeur), ancien prix supérieur au prix, stock de 0 à 100 000, photo envoyée depuis le formulaire.
 - Sinon, le vendeur voit la liste des corrections. Il peut enregistrer un brouillon en décochant « Visible ».
 - Ce contrôle vérifie la présence d'une photo, pas ce qu'elle montre ni si le produit est autorisé.
 - Les clients utilisent « Signaler ce produit ». Vous les traitez dans « Signalements ».
