@@ -129,9 +129,11 @@
     : html`<div class="vide"><h3>Aucun produit ici pour le moment</h3><p>Essayez un autre rayon ou un autre mot.</p><a class="bouton" href="#/boutique">Voir tous les produits</a></div>`;
 
   function accueil() {
-    const promos = etat.produits.filter(p => p.old_price > p.price && p.stock > 0).slice(0, 4);
     // bandeau qui défile : les promotions d'abord, puis le reste
-    const defilant = etat.produits.filter(p => p.stock > 0 && p.image).sort((x, y) => (y.old_price > y.price) - (x.old_price > x.price)).slice(0, 12);
+    const enPromo = etat.produits.filter(p => p.old_price > p.price && p.stock > 0 && p.image);
+    const vitrine = (enPromo.length ? enPromo : etat.produits.filter(p => p.stock > 0 && p.image)).slice(0, 12);
+    let defilant = vitrine; while (defilant.length && defilant.length < 8) defilant = defilant.concat(vitrine);
+    const dansVitrine = new Set(vitrine.map(p => p.id));
     const remiseDe = p => p.old_price > p.price ? Math.round((1 - p.price / p.old_price) * 100) : 0;
     const unArticle = p => html`<a class="defile-item" href="#/produit/${p.id}"><span class="defile-photo"><img src="${photo(p.image)}" alt="${p.name}" loading="lazy">${remiseDe(p) ? html`<span class="remise">-${remiseDe(p)}%</span>` : ""}</span><span class="defile-nom">${p.name}</span><span class="defile-prix">${prix(p.price, p.vendor_id)}</span></a>`;
     const uneCopie = p => html`<a class="defile-item" href="#/produit/${p.id}" tabindex="-1" aria-hidden="true"><span class="defile-photo"><img src="${photo(p.image)}" alt="" loading="lazy">${remiseDe(p) ? html`<span class="remise">-${remiseDe(p)}%</span>` : ""}</span><span class="defile-nom">${p.name}</span><span class="defile-prix">${prix(p.price, p.vendor_id)}</span></a>`;
@@ -150,15 +152,14 @@
           ${vedettes.map((c, i) => html`<a class="flotte f${i + 1}" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt=""><span>${c.name}</span></a>`)}
         </div>
       </div></section>
-      ${defilant.length ? html`<section class="defile" aria-label="Quelques articles du moment">
-        <div class="largeur defile-tete"><h2>Nos articles du moment</h2><button type="button" class="defile-pause" data-action="defile-pause" aria-pressed="false">Pause</button></div>
+      ${defilant.length ? html`<section class="defile" aria-label="${enPromo.length ? 'Articles en promotion' : 'Articles du moment'}">
+        <div class="largeur defile-tete"><h2>${enPromo.length ? "Articles en promotion" : "Nos articles du moment"}</h2><button type="button" class="defile-pause" data-action="defile-pause" aria-pressed="false">Pause</button></div>
         <div class="defile-fenetre"><div class="defile-piste">${defilant.map(unArticle)}${defilant.map(uneCopie)}</div></div>
       </section>` : ""}
       <section class="largeur bloc" id="rayons"><h2>Nos rayons</h2>
         <div class="categories">${etat.rayons.map(c => html`<a class="categorie apparait" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt="" loading="lazy"><span>${c.name}</span></a>`)}</div>
       </section>
-      ${promos.length ? html`<section class="largeur bloc"><div class="titre"><h2>Articles en promotion</h2><a href="#/boutique?tri=promo">Tout voir</a></div>${grille(promos)}</section>` : ""}
-      <section class="largeur bloc"><div class="titre"><h2>Nouveautés</h2><a href="#/boutique">Tout voir</a></div>${grille(etat.produits.slice(0, 8))}</section>
+      <section class="largeur bloc"><div class="titre"><h2>Nouveautés</h2><a href="#/boutique">Tout voir</a></div>${grille((etat.produits.filter(p => !dansVitrine.has(p.id)).length ? etat.produits.filter(p => !dansVitrine.has(p.id)) : etat.produits).slice(0, 8))}</section>
       <section class="largeur appel apparait"><div><h2>Comment ça marche ?</h2></div>
         <ol><li><b>Choisissez</b> vos articles et ajoutez-les au panier.</li><li><b>Indiquez</b> votre nom, votre numéro et votre adresse.</li><li><b>Recevez</b> l'appel du vendeur, puis votre colis.</li></ol></section>`;
   }
