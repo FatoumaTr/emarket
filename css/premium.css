@@ -185,3 +185,19 @@ dialog{border-radius:var(--rayon)}
 .defile-prix{font-weight:700;font-size:.95rem}
 @media(max-width:760px){.defile{margin-top:40px}.defile-item{width:150px;margin-right:12px}.defile-piste{animation-duration:40s}}
 @media(prefers-reduced-motion:reduce){.defile-fenetre{overflow-x:auto;-webkit-mask-image:none;mask-image:none}.defile-item[aria-hidden="true"],.defile-pause{display:none}}
+
+/* --- Devenir vendeur : trois repères courts, formulaire tout de suite, règles en bas --- */
+.repere{list-style:none;display:grid;gap:8px;padding:0;margin:20px 0 28px;max-width:60ch}
+.repere li{display:flex;gap:10px;align-items:flex-start;color:var(--gris);font-size:.95rem;line-height:1.45}
+.repere li::before{content:"";flex:none;width:7px;height:7px;margin-top:.55em;border-radius:50%;background:var(--mangue)}
+.lien-regles{min-height:44px;padding:0 4px;border:0;background:none;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--mangue);text-decoration-thickness:2px;color:var(--nuit);cursor:pointer}
+.vendre .essentiel{margin-top:40px}
+
+/* --- Cibles tactiles : au moins 44 px sous le doigt --- */
+.marque{display:inline-flex;align-items:center;min-height:44px}
+input:not([type=checkbox]):not([type=radio]):not([type=hidden]),select{min-height:44px}
+.recherche input{min-height:44px}
+.recherche .bouton{min-height:44px}
+.infos h3 a{display:flex;align-items:center;min-height:44px;margin:-10px 0}
+.fil a{display:inline-flex;align-items:center;min-height:44px;padding:0}
+.fiche .vendeur a{display:inline-flex;align-items:center;min-height:44px;padding:0}

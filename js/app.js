@@ -324,7 +324,39 @@
   const devenirVendeur = () => html`<div class="largeur vendre">
     <h1>Devenir vendeur sur ${C.NOM}</h1>
     <p class="intro-vendre">Remplissez le formulaire en 3 minutes. La boutique étudie chaque demande, puis vous répond par e-mail et sur WhatsApp.</p>
-    <section class="carte essentiel"><h2>L'essentiel à savoir</h2><ul>
+    <ul class="repere">
+      <li>Réponse par e-mail et sur WhatsApp après étude de votre demande.</li>
+      <li>Vous confirmez ou refusez chaque commande sous 24 heures.</li>
+      ${window.GRATUIT ? html`<li>Aucune commission jusqu'au ${window.GRATUIT.fin} inclus.</li>` : html`<li>Commission annoncée avant la fin du lancement.</li>`}
+    </ul>
+    <form data-form="candidature" class="formulaire carte">
+      <h2>Votre demande</h2>
+      <fieldset class="groupe-form"><legend>Vos coordonnées</legend>
+        <label>Prénom et nom<input name="nom" required maxlength="80" autocomplete="name"></label>
+        <label>Adresse e-mail<input type="email" name="email" required maxlength="120" autocomplete="email"></label>
+        <label>Téléphone / WhatsApp<input type="tel" name="telephone" required minlength="8" maxlength="20" autocomplete="tel" placeholder="77 123 45 67"></label>
+        <p class="aide" id="aide-tel">Pour le Sénégal, le numéro seul suffit. Pour un autre pays, ajoutez l'indicatif (ex. +223…).</p></fieldset>
+      <fieldset class="groupe-form"><legend>Où êtes-vous ?</legend>
+        <label>Pays<select name="pays" required data-change="pays">${(PC.PAYS || []).map(x => html`<option value="${x.code}">${x.drapeau} ${x.nom}</option>`)}</select></label>
+        <label id="zone-region">${champRegion("SN")}</label>
+        <label>Ville<input name="ville" required maxlength="80" placeholder="Ex. Thiénaba"></label>
+        <label>Quartier<input name="quartier" maxlength="80" placeholder="Votre quartier"></label></fieldset>
+      <fieldset class="groupe-form"><legend>Votre boutique</legend>
+        <label>Nom de votre boutique<input name="boutique" required minlength="2" maxlength="60"></label>
+        <fieldset class="choix-categories"><legend>Vos catégories (plusieurs choix possibles)</legend>
+          ${etat.categories.map(c => html`<label class="case"><input type="checkbox" name="categorie" value="${c.name}"> ${c.name}</label>`)}
+          <label class="case"><input type="checkbox" name="categorie" value="__autre" data-change="autre-categorie"> Autre (ma catégorie n'est pas dans la liste)</label>
+          <label class="autre-categorie" hidden>Précisez votre catégorie<input name="autre_categorie" maxlength="60" placeholder="Ex. Tissus, bijoux, jus naturels…" autocomplete="off"></label></fieldset>
+        <label>Quels produits voulez-vous vendre ?<textarea name="produits" required minlength="10" maxlength="800" rows="3"></textarea></label>
+        <label>Où vendez-vous aujourd'hui ?<select name="experience" required><option value="">Choisir</option><option>Statut WhatsApp</option><option>Réseaux sociaux</option><option>Boutique ou marché</option><option>Je débute</option></select></label>
+        <label>Comment livrez-vous ?<input name="livraison" required maxlength="200" placeholder="Moi-même, livreur, retrait sur place…"></label></fieldset>
+      <label class="piege" aria-hidden="true">Ne pas remplir<input name="bot-field" tabindex="-1" autocomplete="off"></label>
+      <p class="aide">Avant d'envoyer, <button type="button" class="lien-regles" data-action="voir-regles">lisez les règles de la boutique</button>.</p>
+      <label class="case consentement"><input type="checkbox" name="accord" value="oui" required> <span>J'ai lu les règles et je les accepte.</span></label>
+      <p class="aide">Vos réponses sont envoyées à la boutique uniquement pour étudier votre demande. Si elle est acceptée, vous recevrez <b>un e-mail</b> et <b>un message sur votre numéro</b> (WhatsApp ou SMS).</p>
+      <button class="bouton grand">Envoyer ma demande</button>
+    </form>
+    <section class="carte essentiel" id="regles"><h2>Les règles de la boutique</h2><ul>
       <li><b>Acceptation :</b> si votre demande est acceptée, un lien d'activation arrive par e-mail et sur WhatsApp. Pensez à vérifier vos courriers indésirables.</li>
       <li><b>Commandes :</b> vous confirmez ou refusez chaque commande dans les 24 heures, puis vous la faites avancer jusqu'à la livraison. Le client est prévenu à chaque étape.</li>
       ${window.GRATUIT ? html`<li><b>Lancement :</b> aucune commission jusqu'au ${window.GRATUIT.fin} inclus.</li>` : ""}
@@ -349,32 +381,7 @@
       <li><b>Chaque lundi</b>, vous envoyez à la boutique le cumul des commissions de la semaine précédente (lundi au dimanche), par Wave ou Orange Money, au numéro communiqué par la boutique. Le montant figure dans votre espace, rubrique « Commissions ».</li>
       <li>Vous marquez chaque article « Livré » le jour de la remise.</li>
       <li>La boutique peut désactiver un compte qui ne respecte pas ces règles.</li></ol></details></section>
-    <form data-form="candidature" class="formulaire carte">
-      <h2>Votre demande</h2>
-      <fieldset class="groupe-form"><legend>Vos coordonnées</legend>
-        <label>Prénom et nom<input name="nom" required maxlength="80" autocomplete="name"></label>
-        <label>Adresse e-mail<input type="email" name="email" required maxlength="120" autocomplete="email"></label>
-        <label>Téléphone / WhatsApp<input type="tel" name="telephone" required minlength="8" maxlength="20" autocomplete="tel" placeholder="77 123 45 67"></label>
-        <p class="aide" id="aide-tel">Pour le Sénégal, le numéro seul suffit. Pour un autre pays, ajoutez l'indicatif (ex. +223…).</p></fieldset>
-      <fieldset class="groupe-form"><legend>Où êtes-vous ?</legend>
-        <label>Pays<select name="pays" required data-change="pays">${(PC.PAYS || []).map(x => html`<option value="${x.code}">${x.drapeau} ${x.nom}</option>`)}</select></label>
-        <label id="zone-region">${champRegion("SN")}</label>
-        <label>Ville<input name="ville" required maxlength="80" placeholder="Ex. Thiénaba"></label>
-        <label>Quartier<input name="quartier" maxlength="80" placeholder="Votre quartier"></label></fieldset>
-      <fieldset class="groupe-form"><legend>Votre boutique</legend>
-        <label>Nom de votre boutique<input name="boutique" required minlength="2" maxlength="60"></label>
-        <fieldset class="choix-categories"><legend>Vos catégories (plusieurs choix possibles)</legend>
-          ${etat.categories.map(c => html`<label class="case"><input type="checkbox" name="categorie" value="${c.name}"> ${c.name}</label>`)}
-          <label class="case"><input type="checkbox" name="categorie" value="__autre" data-change="autre-categorie"> Autre (ma catégorie n'est pas dans la liste)</label>
-          <label class="autre-categorie" hidden>Précisez votre catégorie<input name="autre_categorie" maxlength="60" placeholder="Ex. Tissus, bijoux, jus naturels…" autocomplete="off"></label></fieldset>
-        <label>Quels produits voulez-vous vendre ?<textarea name="produits" required minlength="10" maxlength="800" rows="3"></textarea></label>
-        <label>Où vendez-vous aujourd'hui ?<select name="experience" required><option value="">Choisir</option><option>Statut WhatsApp</option><option>Réseaux sociaux</option><option>Boutique ou marché</option><option>Je débute</option></select></label>
-        <label>Comment livrez-vous ?<input name="livraison" required maxlength="200" placeholder="Moi-même, livreur, retrait sur place…"></label></fieldset>
-      <label class="piege" aria-hidden="true">Ne pas remplir<input name="bot-field" tabindex="-1" autocomplete="off"></label>
-      <label class="case consentement"><input type="checkbox" name="accord" value="oui" required> <span>J'ai lu les règles ci-dessus et je les accepte.</span></label>
-      <p class="aide">Vos réponses sont envoyées à la boutique uniquement pour étudier votre demande. Si elle est acceptée, vous recevrez <b>un e-mail</b> et <b>un message sur votre numéro</b> (WhatsApp ou SMS).</p>
-      <button class="bouton grand">Envoyer ma demande</button>
-    </form></div>`;
+</div>`;
 
   let lienActivation = null;
   function activation(q) {
@@ -469,6 +476,11 @@
       finally { el.disabled = false; }
     },
     ajouter: el => { if (changer(Number(el.dataset.id), 1)) { dire("Ajouté au panier"); tiroir(true); } },
+    "voir-regles": () => {
+      const z = document.getElementById("regles"); if (!z) return;
+      const d = z.querySelector("details"); if (d) d.open = true;
+      z.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    },
     "defile-pause": el => {
       const zone = el.closest(".defile"), pause = zone.classList.toggle("pause");
       el.setAttribute("aria-pressed", String(pause)); el.textContent = pause ? "Reprendre" : "Pause";
