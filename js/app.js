@@ -160,13 +160,13 @@
         <div class="categories">${etat.rayons.map(c => html`<a class="categorie apparait" href="#/boutique?cat=${c.id}"><img src="${photo(c.image)}" alt="" loading="lazy"><span>${c.name}</span></a>`)}</div>
       </section>
       <section class="largeur bloc"><div class="titre"><h2>Nouveautés</h2><a href="#/boutique">Tout voir</a></div>${grille((etat.produits.filter(p => !dansVitrine.has(p.id)).length ? etat.produits.filter(p => !dansVitrine.has(p.id)) : etat.produits).slice(0, 8))}</section>
+      <section class="largeur appel apparait"><div><h2>Comment ça marche ?</h2></div>
+        <ol><li><b>Choisissez</b> vos articles et ajoutez-les au panier.</li><li><b>Indiquez</b> votre nom, votre numéro et votre adresse.</li><li><b>Recevez</b> l'appel du vendeur, puis votre colis.</li></ol></section>
       <section class="largeur recrute apparait" aria-labelledby="recrute-titre">
         <div><h2 id="recrute-titre">Vous vendez ? <em>Postulez.</em></h2>
           <p>Ouvrez votre boutique sur ${C.NOM}, présentez vos produits et recevez vos commandes depuis votre téléphone.${window.GRATUIT ? " Aucune commission jusqu'au " + window.GRATUIT.fin + " inclus." : ""}</p></div>
         <a class="bouton grand" href="#/vendre">Devenir vendeur</a>
-      </section>
-      <section class="largeur appel apparait"><div><h2>Comment ça marche ?</h2></div>
-        <ol><li><b>Choisissez</b> vos articles et ajoutez-les au panier.</li><li><b>Indiquez</b> votre nom, votre numéro et votre adresse.</li><li><b>Recevez</b> l'appel du vendeur, puis votre colis.</li></ol></section>`;
+      </section>`;
   }
 
   const logoBoutique = id => /^(https:\/\/|data:image\/jpeg;)/.test(etat.logos[id] || "")

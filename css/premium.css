@@ -71,11 +71,11 @@ h2{font-size:clamp(1.35rem,2.4vw,1.75rem)}
 .infos .bouton:disabled{border-color:var(--bord-champ);color:var(--gris)}
 
 /* --- Comment ça marche : trois temps, sans gros bloc orange --- */
-.appel{background:none;border-radius:0;padding:28px 0 0;border-top:2px solid var(--nuit);margin-top:96px;grid-template-columns:1fr 2.4fr;gap:32px}
-.appel h2{margin:0}
-.appel ol{list-style:none;counter-reset:temps;grid-template-columns:repeat(3,1fr);gap:28px;padding:0;font-size:1rem}
+.appel{background:none;border-radius:0;padding:24px 0 0;border-top:1px solid var(--trait);margin-top:64px;grid-template-columns:1fr 2.4fr;gap:28px}
+.appel h2{margin:0;font-size:1.25rem}
+.appel ol{list-style:none;counter-reset:temps;grid-template-columns:repeat(3,1fr);gap:28px;padding:0;font-size:.95rem}
 .appel li{counter-increment:temps;color:var(--gris)}.appel li b{color:var(--nuit)}
-.appel li::before{content:"0" counter(temps);display:block;font:600 2.3rem/1 "Bricolage Grotesque",sans-serif;color:var(--mangue);margin-bottom:12px}
+.appel li::before{content:"0" counter(temps);display:block;font:600 1.15rem/1 "Bricolage Grotesque",sans-serif;color:var(--gris);margin-bottom:8px}
 
 /* --- Pied de page --- */
 #pied{margin-top:100px;padding-top:56px}
@@ -145,7 +145,7 @@ dialog{border-radius:var(--rayon)}
   .grille{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 12px}
   .infos .bouton{min-height:44px;padding:8px;font-size:.84rem}
   .categories{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 12px}
-  .appel{grid-template-columns:minmax(0,1fr);margin-top:72px;gap:20px}
+  .appel{grid-template-columns:minmax(0,1fr);margin-top:56px;gap:16px}
   .appel ol{grid-template-columns:minmax(0,1fr);gap:22px}
   .fiche{gap:28px}
   .commande .resume{order:-1}
