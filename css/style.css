@@ -272,3 +272,9 @@ dialog .titre{flex-wrap:nowrap;align-items:flex-start}
   .vendre{margin-top:20px}
 }
 .autre-categorie{display:grid;gap:5px;margin-top:6px;font-weight:700;font-size:.92rem}.autre-categorie[hidden]{display:none}
+/* Bandeau de recrutement de l'accueil */
+.recrute{margin-top:48px;background:var(--prune);color:#fff;border-radius:28px;padding:32px 40px;display:flex;gap:24px;align-items:center;justify-content:space-between}
+.recrute h2{margin:0 0 8px}.recrute em{font-style:normal;color:var(--mangue)}.recrute p{margin:0;max-width:56ch;color:#d8d8d8}
+.recrute .bouton{background:var(--mangue);border-color:var(--mangue);color:var(--nuit);flex:none;min-height:44px}
+.recrute.apparait{transition:opacity .6s,translate .6s}
+@media(max-width:760px){.recrute{flex-direction:column;align-items:stretch;padding:28px 22px}.recrute .bouton{width:100%}}
