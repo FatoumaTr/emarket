@@ -143,7 +143,7 @@
     return html`
       <section class="hero"><div class="largeur">
         <div class="accroche">
-          <p class="sur-titre">${C.VILLE}</p>
+          <p class="sur-titre">Achetez et vendez, où que vous soyez</p>
           <h1>Tout ce qui vous plaît, <em>au même endroit.</em></h1>
           <p>Mode, beauté, maison, électronique : choisissez, commandez en une minute, le vendeur vous contacte pour la livraison.</p>
           <div class="boutons"><a class="bouton grand" href="#/boutique">Découvrir la boutique</a><a class="bouton grand clair" href="#rayons" data-action="rayons">Voir les rayons</a></div>
