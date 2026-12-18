@@ -42,13 +42,14 @@
     S.moi = await DB.moi();
     document.title = "Espace vendeur";
     if (!S.moi) return connexion(zone);
-    const menu = [["tableau", "Tableau de bord"], ["commandes", "Commandes"], ["produits", "Produits et stocks"], ["commissions", "Commissions"],
+    const menu = [["tableau", "Tableau de bord"], ["commandes", "Commandes"], ["produits", "Produits et stocks"], ["commissions", "Commissions"], ["avis", "Avis clients"],
       ...(admin() ? [["demandes", "Demandes"], ["vendeurs", "Vendeurs"], ["suivi", "Suivi vendeurs"], ["signalements", "Signalements"], ["categories", "Catégories"]] : []), ["inviter", "Inviter mes clients"], ["compte", "Mon compte"]];
     S.onglet = menu.some(m => m[0] === onglet) ? onglet : "tableau";
     [S.categories, S.produits, S.lignes] = await Promise.all([DB.categories(), DB.mesProduits(S.moi), DB.lignes(S.moi)]);
     [S.vendeurs, S.demandes, S.signalements] = admin() ? await Promise.all([DB.vendeurs(), DB.demandes(), DB.signalements()]) : [[S.moi], [], []];
     S.noms = admin() || S.onglet === "compte" ? await DB.changementsNom() : [];
     if (S.onglet === "suivi") [S.suivi, S.historique] = await Promise.all([DB.suivi(), DB.historique()]);
+    if (S.onglet === "avis") { try { S.avis = await DB.mesAvis(S.moi); S.avisErreur = false; } catch (e) { S.avis = []; S.avisErreur = true; } }   // si la base n'a pas encore la table des avis, le reste de l'espace continue de fonctionner
     const pastilles = { commandes: groupes(miennes()).filter(g => g.etape === "nouvelle").length, demandes: S.demandes.filter(d => d.status === "en_attente").length + S.noms.filter(n => n.status === "en_attente").length, signalements: S.signalements.length };
     /* Sur téléphone : barre fine en haut, 5 onglets en bas, le reste dans « Plus ». Sur ordinateur : menu à gauche. */
     if (new URLSearchParams(location.hash.split("?")[1] || "").get("cmd")) S.filtre = "toutes";
@@ -272,6 +273,18 @@
         <h2>Nouveaux vendeurs</h2>
         ${attente.length ? html`<div class="liste">${attente.map(fiche)}</div>` : vide("Aucune demande en attente.")}
         ${autres.length ? html`<h2>Déjà traitées</h2><div class="liste">${autres.map(fiche)}</div>` : ""}`;
+    },
+    avis() {
+      const l = S.avis || [], adm = admin();
+      return html`<div class="titre"><h1>Avis clients</h1><button class="bouton clair" data-action="actualiser">Actualiser</button></div>
+        <p class="aide">${adm ? "Vous pouvez masquer un avis abusif : il disparaît du site et de la moyenne. Vous pouvez le réafficher à tout moment." : "Voici les avis laissés par vos clients sur vos produits. Seule l'administratrice peut masquer un avis abusif : signalez-le-lui si besoin."}</p>
+        ${S.avisErreur ? vide("Les avis ne sont pas disponibles pour le moment.") : l.length ? html`<div class="liste">${l.map(a => html`<article class="commande-carte">
+          <header>${adm ? html`<span class="etiquette ${a.hidden ? "annulee" : "livree"}">${a.hidden ? "Masqué" : "Visible"}</span>` : html`<span></span>`}<time>${new Date(a.created_at).toLocaleString("fr-FR", { dateStyle: "medium" })}</time></header>
+          <h3>${a.products?.name || "Produit supprimé"}</h3>
+          <p><span class="etoiles" role="img" aria-label="Note de ${a.rating} sur 5">${"★".repeat(a.rating)}<span class="vides">${"★".repeat(5 - a.rating)}</span></span> · ${a.display_name}</p>
+          ${a.comment ? html`<p class="avis-texte">${a.comment}</p>` : ""}
+          ${adm ? html`<div class="boutons"><button class="bouton clair" data-action="avis-masquer" data-id="${a.id}" data-masque="${a.hidden ? "0" : "1"}">${a.hidden ? "Réafficher" : "Masquer"}</button></div>` : ""}</article>`)}</div>`
+        : vide("Les avis de vos clients apparaîtront ici après leurs livraisons.")}`;
     },
     signalements: () => html`<h1>Produits signalés</h1>${S.signalements.length ? html`<div class="liste">${S.signalements.map(s => {
       const p = S.produits.find(x => x.id === s.product_id);
@@ -539,6 +552,11 @@
   }, 60000);
 
   Object.assign(actions, {
+    "avis-masquer": async el => {
+      const masque = el.dataset.masque === "1";
+      if (masque && !await demander("Masquer cet avis ? Il disparaîtra du site et de la moyenne.")) return;
+      return agir(DB.masquerAvis(Number(el.dataset.id), masque), masque ? "Avis masqué" : "Avis réaffiché");
+    },
     "commission-recue": async el => { if (await demander("Confirmer que vous avez reçu cette commission ?")) return agir(DB.payerCommissions(el.dataset.ids.split(",").map(Number)), "Commission enregistrée"); },
     exporter,
     essai: async el => { await DB.connexion(el.dataset.email, ""); location.hash = "#/espace/tableau"; await naviguer(); },

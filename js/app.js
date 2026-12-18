@@ -39,7 +39,10 @@
   const photo = u => /^(img\/|https:\/\/|data:image\/(jpeg|png|webp);)/.test(u || "") ? u : "img/cat-autre.svg";
 
   const numeroBoutique = String(C.WHATSAPP || "").replace(/[^0-9]/g, "");
-  const etat = { categories: [], boutiques: {}, lieux: {}, logos: {}, bios: {}, rayons: [], produits: [], panier: lirePanier() };
+  const etat = { categories: [], boutiques: {}, lieux: {}, logos: {}, bios: {}, rayons: [], produits: [], avis: {}, panier: lirePanier() };
+  /* Avis clients : étoiles pleines et vides, moyenne écrite à la française. */
+  const moyenneFr = m => Number(m).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const etoiles = m => { const n = Math.max(0, Math.min(5, Math.round(m))); return html`<span class="etoiles" role="img" aria-label="Note de ${moyenneFr(m)} sur 5">${"★".repeat(n)}<span class="vides">${"★".repeat(5 - n)}</span></span>`; };
 
   function lirePanier() {
     try {
@@ -66,7 +69,9 @@
   }
 
   async function charger() {
-    const [c, b, p] = await Promise.all([DB.categories(), DB.boutiques(), DB.catalogue()]);
+    // les avis ne doivent jamais empêcher d'afficher la boutique : en cas d'erreur, on les ignore
+    const [c, b, p, r] = await Promise.all([DB.categories(), DB.boutiques(), DB.catalogue(), DB.avisResume().catch(() => [])]);
+    etat.avis = Object.fromEntries((r || []).map(x => [x.product_id, { moyenne: Number(x.moyenne), nombre: x.nombre }]));
     etat.categories = c;
     etat.boutiques = Object.fromEntries(b.map(x => [x.id, x.shop_name]));
     etat.lieux = Object.fromEntries(b.map(x => [x.id, { pays: x.country || "SN", region: x.region || "", ville: x.city || "" }]));
@@ -121,6 +126,7 @@
         <p class="vendeur">${etat.boutiques[p.vendor_id]}</p>
         <h3><a href="#/produit/${p.id}">${p.name}</a></h3>
         <p class="prix"><strong>${prix(p.price, p.vendor_id)}</strong>${remise ? html`<s>${prix(p.old_price, p.vendor_id)}</s>` : ""}</p>
+        ${etat.avis[p.id] ? html`<p class="avis-note">${etoiles(etat.avis[p.id].moyenne)}<span>${moyenneFr(etat.avis[p.id].moyenne)} (${etat.avis[p.id].nombre})</span></p>` : ""}
         ${p.stock > 0 ? html`<button class="bouton plein" data-action="ajouter" data-id="${p.id}">Ajouter au panier</button>`
           : html`<button class="bouton plein" disabled>Rupture de stock</button>`}
       </div></article>`;
@@ -249,8 +255,23 @@
           ${p.stock > 0 ? html`<button class="bouton grand" data-action="ajouter" data-id="${p.id}">Ajouter au panier</button>` : ""}
           <button class="signaler" data-action="signaler" data-id="${p.id}">Signaler ce produit</button>
         </div></div>
+      <section class="bloc avis-produit" aria-labelledby="avis-titre"><h2 id="avis-titre">Avis des clients</h2>
+        ${etat.avis[p.id] ? html`<p class="avis-resume">${etoiles(etat.avis[p.id].moyenne)}<b>${moyenneFr(etat.avis[p.id].moyenne)} sur 5</b><span>${etat.avis[p.id].nombre} avis</span></p>
+          <div id="liste-avis" data-produit="${p.id}" aria-live="polite"><p class="vide">Chargement des avis…</p></div>`
+          : html`<p class="vide">Pas encore d'avis. Seuls les clients dont la commande est livrée peuvent donner le leur.</p>`}</section>
       ${proches.length ? html`<section class="bloc"><h2>Dans le même rayon</h2>${grille(proches)}</section>` : ""}
     </div>`;
+  }
+
+  /* Les avis d'un produit : chargés après l'affichage de la fiche, sans jamais la bloquer. */
+  async function listeAvis(id) {
+    const z = $("#liste-avis"); if (!z || Number(z.dataset.produit) !== id) return;
+    try {
+      const l = await DB.avisProduit(id), cible = $("#liste-avis");
+      if (!cible || Number(cible.dataset.produit) !== id) return;   // le visiteur a changé de page entre-temps
+      poser(cible, l.length ? html`<ul class="avis">${l.map(a => html`<li><div class="avis-tete">${etoiles(a.rating)}<b>${a.display_name}</b><span class="verifie">✓ Achat vérifié</span><time datetime="${a.created_at}">${new Date(a.created_at).toLocaleDateString("fr-FR", { dateStyle: "medium" })}</time></div>${a.comment ? html`<p class="avis-texte">${a.comment}</p>` : ""}</li>`)}</ul>`
+        : html`<p class="vide">Aucun avis à afficher pour le moment.</p>`);
+    } catch (e) { const cible = $("#liste-avis"); if (cible) poser(cible, html`<p class="vide">Les avis ne sont pas disponibles pour le moment.</p>`); }
   }
 
   function panier() {
@@ -295,6 +316,18 @@
   const integre = () => /FBAN|FBAV|Instagram|WhatsApp|TikTok|musical_ly|Snapchat|Line\//i.test(navigator.userAgent);
   const pushPossible = () => !!cleVapid() && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   const octets = b64 => { const p = "=".repeat((4 - b64.length % 4) % 4), r = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); };
+  /* Avis après livraison : le bloc n'apparaît que pour les articles livrés. Si la base ne répond pas, le suivi reste intact. */
+  const suiviCourant = { ref: "", tel: "" };
+  async function blocAvis(ref, tel) {
+    const z = $("#avis-client"); if (!z) return;
+    suiviCourant.ref = ref; suiviCourant.tel = tel;
+    let l = [];
+    try { l = await DB.avisAdonner(ref, tel); } catch (e) { return; }
+    const cible = $("#avis-client"); if (!cible || !l.length) return;
+    poser(cible, html`<section class="avis-client"><h2>Votre avis compte</h2>
+      <ul class="lignes">${l.map(x => html`<li><div><b>${x.product_name}</b>${x.rating ? html`<p class="avis-donne">${etoiles(x.rating)}<span>Merci pour votre avis.</span></p>${x.comment ? html`<p class="avis-texte">« ${x.comment} »</p>` : ""}`
+        : html`<button type="button" class="bouton clair" data-action="avis" data-item="${x.item_id}" data-nom="${x.product_name}">Donner mon avis</button>`}</div></li>`)}</ul></section>`);
+  }
   const MSG_OK = "✓ Vous serez prévenu ici à chaque étape de cette commande.";
   async function blocNotif(ref) {
     const z = $("#notif-client"); if (!z) return;
@@ -452,7 +485,7 @@
         entete();
         if (parts[0] === "boutique") poser(zone, boutique(q));
         else if (parts[0] === "boutiques") poser(zone, boutiques(q));
-        else if (parts[0] === "produit") poser(zone, fiche(Number(parts[1])));
+        else if (parts[0] === "produit") { poser(zone, fiche(Number(parts[1]))); listeAvis(Number(parts[1])); }
         else if (parts[0] === "panier") poser(zone, panier());
         else if (parts[0] === "merci") { const ref = /^CMD-[A-Z0-9]{4,12}$/.test(parts[1] || "") ? parts[1] : ""; poser(zone, merci(ref)); blocNotif(ref); }
         else if (parts[0] === "suivi") {
@@ -502,6 +535,18 @@
     rayons: () => $("#rayons").scrollIntoView({ behavior: "smooth" }),
     evitement: () => $("#contenu").focus(),
     recharger: () => naviguer(),
+    avis: el => {
+      const d = $("#fenetre");
+      document.body.append($("#message"));
+      poser(d, html`<div class="titre"><h2>Votre avis</h2><button type="button" class="fermer" data-action="fermer" aria-label="Fermer">×</button></div>
+        <form data-form="avis" data-item="${Number(el.dataset.item)}" class="formulaire"><p><b>${el.dataset.nom}</b></p>
+          <fieldset class="note-choix"><legend>Votre note</legend><div class="etoiles-choix">${[5, 4, 3, 2, 1].map(n => html`<input type="radio" name="note" id="note-${n}" value="${n}" required><label for="note-${n}" title="${n} sur 5"><span class="cache">${n} sur 5</span><span aria-hidden="true">★</span></label>`)}</div></fieldset>
+          <label>Votre commentaire (facultatif)<textarea name="commentaire" maxlength="300" rows="3" placeholder="Qualité, livraison, conseil aux autres clients…"></textarea></label>
+          <label>Votre prénom (affiché avec l'avis)<input name="nom" required maxlength="30" autocomplete="given-name"></label>
+          <p class="aide">Votre numéro et votre référence ne sont jamais affichés. Un avis ne peut pas être modifié après l'envoi.</p>
+          <button class="bouton">Envoyer mon avis</button></form>`);
+      d.showModal();
+    },
     signaler: el => {
       const d = $("#fenetre");
       document.body.append($("#message"));
@@ -532,9 +577,11 @@
       if (l.length) garderCommande(ref, tel);   // ce téléphone connaît maintenant cette commande
       poser($("#resultat"), l.length ? html`<p>Commande <b>${ref}</b> du ${new Date(l[0].created_at).toLocaleDateString("fr-FR", { dateStyle: "long" })}</p>
         <ul class="lignes">${l.map(x => html`<li><div><b>${x.quantity} × ${x.product_name}</b><span>${prix(x.unit_price * x.quantity, x.vendor_id)}</span>${frise(x.status)}<span class="etats"><span class="etiquette ${x.status}">${noms[x.status] || x.status}</span>${["confirmee", "prete", "livree"].includes(x.status) ? html`<span class="etiquette ${x.payment_status === "paye" ? "livree" : "nouvelle"}">Paiement : ${x.payment_status === "paye" ? "reçu ✓" : "à faire"}</span>` : ""}</span></div></li>`)}</ul>
-        ${l.some(x => !["livree", "refusee", "annulee"].includes(x.status) || (x.status === "livree" && x.payment_status !== "paye")) ? html`<div id="notif-client" aria-live="polite"></div>` : ""}`
+        ${l.some(x => !["livree", "refusee", "annulee"].includes(x.status) || (x.status === "livree" && x.payment_status !== "paye")) ? html`<div id="notif-client" aria-live="polite"></div>` : ""}
+        ${l.some(x => x.status === "livree") ? html`<div id="avis-client" aria-live="polite"></div>` : ""}`
         : html`<p class="vide">Aucune commande trouvée. Vérifiez la référence et le numéro.</p>`);
       if (l.length) blocNotif(ref);
+      if (l.some(x => x.status === "livree")) blocAvis(ref, tel);
     },
     async candidature(f) {
       const reponses = new FormData(f);
@@ -556,6 +603,12 @@
       if (f.elements.mdp.value !== f.elements.mdp2.value) throw new Error("Les deux mots de passe sont différents");
       await DB.activer(lienActivation.jeton, lienActivation.type, f.elements.mdp.value);
       lienActivation = null; location.hash = "#/espace/tableau"; dire("Compte activé, bienvenue !");
+    },
+    async avis(f) {
+      const d = Object.fromEntries(new FormData(f));
+      await DB.donnerAvis({ ref: suiviCourant.ref, tel: suiviCourant.tel, item: Number(f.dataset.item), note: Number(d.note), commentaire: d.commentaire || "", nom: d.nom || "" });
+      $("#fenetre").close(); dire("Merci, votre avis est publié");
+      await blocAvis(suiviCourant.ref, suiviCourant.tel);
     },
     async signalement(f) {
       await DB.signaler(Number(f.dataset.id), f.elements.motif.value.trim());

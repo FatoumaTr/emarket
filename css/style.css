@@ -278,3 +278,27 @@ dialog .titre{flex-wrap:nowrap;align-items:flex-start}
 .recrute .bouton{background:var(--mangue);border-color:var(--mangue);color:var(--nuit);flex:none;min-height:44px}
 .recrute.apparait{transition:opacity .6s,translate .6s}
 @media(max-width:760px){.recrute{flex-direction:column;align-items:stretch;padding:28px 22px}.recrute .bouton{width:100%}}
+
+/* ---------- Avis clients ---------- */
+.cache{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.etoiles{color:var(--mangue);letter-spacing:.06em;white-space:nowrap;line-height:1}
+.etoiles .vides{color:#d3cec8}
+.avis-note{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:.85rem;color:var(--gris);margin:2px 0 8px}
+.avis-resume{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:18px}
+.avis-resume .etoiles{font-size:1.3rem}
+.avis{list-style:none;display:grid;gap:18px;max-width:760px}
+.avis li{border-top:1px solid var(--trait);padding-top:14px;display:grid;gap:6px}
+.avis-tete{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+.avis-tete time{color:var(--gris);font-size:.85rem}
+.verifie{color:var(--vert);font-size:.85rem;font-weight:700}
+.avis-texte{overflow-wrap:anywhere}
+.avis-client{margin-top:28px}
+.avis-donne{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:6px}
+.avis-client .bouton{margin-top:8px}
+.note-choix{border:0;padding:0;margin:0 0 4px}
+.note-choix legend{font-weight:700;margin-bottom:6px}
+.etoiles-choix{display:flex;flex-direction:row-reverse;justify-content:flex-end;gap:2px;position:relative}
+.etoiles-choix input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.etoiles-choix label{display:grid;place-items:center;min-width:44px;min-height:44px;font-size:2rem;line-height:1;color:#8f8a84;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.etoiles-choix input:checked ~ label,.etoiles-choix label:hover,.etoiles-choix label:hover ~ label{color:var(--mangue)}
+.etoiles-choix input:focus-visible + label{outline:3px solid var(--corail);outline-offset:2px;border-radius:8px}

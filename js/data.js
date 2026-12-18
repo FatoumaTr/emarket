@@ -62,6 +62,17 @@
       catalogue: async () => ok(await sb.from("products").select("*").eq("published", true).order("created_at", { ascending: false })),
       commander: async c => ok(await sb.rpc("place_order", { p_name: c.nom, p_phone: c.tel, p_address: c.adresse, p_note: c.note, p_items: c.articles })),
       suivre: async (ref, tel) => ok(await sb.rpc("track_order", { p_ref: ref, p_phone: tel })),
+      // avis clients : la moyenne par produit, les avis d'un produit, et les articles livrés qu'un client peut noter
+      avisResume: async () => ok(await sb.rpc("resume_avis")),
+      avisProduit: async id => ok(await sb.from("reviews").select("id,rating,comment,display_name,created_at").eq("product_id", id).eq("hidden", false).order("created_at", { ascending: false }).limit(50)),
+      avisAdonner: async (ref, tel) => ok(await sb.rpc("avis_a_donner", { p_ref: ref, p_phone: tel })),
+      donnerAvis: async a => { ok(await sb.rpc("donner_avis", { p_ref: a.ref, p_phone: a.tel, p_item: a.item, p_rating: a.note, p_comment: a.commentaire, p_name: a.nom })); },
+      async mesAvis(m) {
+        let q = sb.from("reviews").select("id,rating,comment,display_name,created_at,hidden,product_id,products(name)").order("created_at", { ascending: false }).limit(200);
+        if (m.role !== "admin") q = q.eq("vendor_id", m.id);   // un vendeur ne voit que les avis de ses produits
+        return ok(await q);
+      },
+      masquerAvis: async (id, masque) => { ok(await sb.rpc("masquer_avis", { p_id: id, p_hidden: masque })); },
       // le téléphone du client est relié à SA commande, jusqu'à 7 jours après la fin de la commande
       abonnerSuivi: async (ref, tel, a) => { ok(await sb.rpc("abonner_suivi", { p_ref: ref, p_phone: tel, p_endpoint: a.endpoint, p_p256dh: a.keys.p256dh, p_auth: a.keys.auth })); },
       async connexion(email, mdp) {
@@ -172,7 +183,7 @@
         products: P.map((p, i) => ({ id: i + 1, name: p[0], category_id: p[1], price: p[2], old_price: p[3], stock: p[4], vendor_id: p[5],
           image: cats[p[1] - 1].image, published: true, created_at: new Date(Date.now() - i * 864e5).toISOString(),
           description: "Article de démonstration. Remplacez-le par votre propre produit, avec votre photo et votre description." })),
-        orders: [], order_items: [], demandes: [], signalements: []
+        orders: [], order_items: [], demandes: [], signalements: [], avis: []
       };
     }
     function db() {
@@ -280,6 +291,46 @@
         for (const x of l) await this.paiement(x.id, true);
         return l.length;
       },
+      /* Avis clients (démonstration) : mêmes règles que la base. */
+      avisResume: async () => {
+        const t = new Map();
+        (db().avis || []).filter(a => !a.hidden).forEach(a => { const e = t.get(a.product_id) || { product_id: a.product_id, somme: 0, nombre: 0 }; e.somme += a.rating; e.nombre++; t.set(a.product_id, e); });
+        return [...t.values()].map(e => ({ product_id: e.product_id, moyenne: Math.round(e.somme / e.nombre * 10) / 10, nombre: e.nombre }));
+      },
+      avisProduit: async id => copie((db().avis || []).filter(a => a.product_id === id && !a.hidden).sort((a, b) => b.id - a.id)),
+      async avisAdonner(ref, tel) {
+        const d = db(), t = tel.replace(/[^0-9+]/g, ""), o = d.orders.find(x => x.reference === ref.trim().toUpperCase() && x.phone === t);
+        if (!o) return [];
+        return d.order_items.filter(l => l.order_id === o.id && l.status === "livree" && l.product_id).map(l => {
+          const a = (d.avis || []).find(x => x.order_item_id === l.id);
+          return { item_id: l.id, product_id: l.product_id, product_name: l.product_name, rating: a ? a.rating : null, comment: a ? a.comment : null };
+        });
+      },
+      async donnerAvis(a) {
+        const d = db(), t = String(a.tel || "").replace(/[^0-9+]/g, "");
+        const note = Number(a.note), commentaire = String(a.commentaire || "").replace(/\s+/g, " ").trim(), nom = String(a.nom || "").replace(/\s+/g, " ").trim();
+        if (!Number.isInteger(note) || note < 1 || note > 5) throw new Error("Choisissez une note de 1 à 5");
+        if (commentaire.length > 300) throw new Error("Commentaire trop long (300 caractères au plus)");
+        if (nom.length < 1 || nom.length > 30) throw new Error("Indiquez votre prénom (30 caractères au plus)");
+        const o = d.orders.find(x => x.reference === String(a.ref || "").trim().toUpperCase() && x.phone === t);
+        const l = o && d.order_items.find(x => x.id === a.item && x.order_id === o.id && x.status === "livree" && x.product_id);
+        if (!l) throw new Error("Cet article ne peut pas être noté");
+        d.avis = d.avis || [];
+        if (d.avis.some(x => x.order_item_id === l.id)) throw new Error("Vous avez déjà donné votre avis sur cet article");
+        d.avis.unshift({ id: ++d.seq, order_item_id: l.id, product_id: l.product_id, vendor_id: l.vendor_id, rating: note, comment: commentaire, display_name: nom, hidden: false, created_at: new Date().toISOString() });
+        sauver();
+      },
+      async mesAvis(m) {
+        const d = db();
+        return copie((d.avis || []).filter(a => m.role === "admin" || a.vendor_id === m.id).sort((a, b) => b.id - a.id)
+          .map(a => Object.assign({}, a, { products: { name: d.products.find(p => p.id === a.product_id)?.name } })));
+      },
+      async masquerAvis(id, masque) {
+        await administrateur();
+        const a = (db().avis || []).find(x => x.id === id);
+        if (!a) throw new Error("Avis introuvable");
+        a.hidden = !!masque; sauver();
+      },
       async suivre(ref, tel) {
         const d = db(), t = tel.replace(/[^0-9+]/g, "");
         const o = d.orders.find(x => x.reference === ref.trim().toUpperCase() && x.phone === t);
@@ -315,7 +366,9 @@
           if ((db().signalements || []).some(x => x.product_id === id && !x.handled))
             throw new Error("Ce produit a un signalement en attente : masquez-le en attendant son examen");
         }
-        db().products = db().products.filter(p => p.id !== id); sauver(); },
+        db().products = db().products.filter(p => p.id !== id);
+        db().avis = (db().avis || []).filter(a => a.product_id !== id);   // les avis disparaissent avec le produit, comme dans la base
+        sauver(); },
       envoyerPhoto: blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); }),
       lignes: async m => copie(db().order_items.filter(l => m.role === "admin" || l.vendor_id === m.id)
         .map(l => Object.assign({}, l, { orders: db().orders.find(o => o.id === l.order_id) })).reverse()),
