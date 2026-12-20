@@ -238,7 +238,7 @@
     <h3>${d.shop_name}</h3>
     <dl><dt>Nom</dt><dd>${d.full_name}</dd><dt>E-mail</dt><dd>${d.email}</dd><dt>Téléphone</dt><dd>${d.phone}</dd><dt>Pays</dt><dd>${unPays(d.country).drapeau} ${unPays(d.country).nom}</dd><dt>Région</dt><dd>${d.region || "—"}</dd><dt>Ville</dt><dd>${d.city}</dd><dt>Quartier</dt><dd>${d.district || "—"}</dd><dt>Catégories</dt><dd>${d.category}</dd><dt>Produits</dt><dd>${d.products}</dd><dt>Vend aujourd'hui</dt><dd>${d.experience}</dd><dt>Livraison</dt><dd>${d.delivery}</dd>${d.refusal_reason ? html`<dt>Motif du refus</dt><dd>${d.refusal_reason}</dd>` : ""}</dl>
     ${d.status === "en_attente" ? html`${!DEMO && !d.admin_notified ? html`<p class="aide">L'e-mail d'alerte n'a pas pu être envoyé.</p>` : ""}<div class="boutons"><button class="bouton" data-action="accepter" data-id="${d.id}">Accepter</button><button class="bouton clair" data-action="refuser" data-id="${d.id}">Refuser</button></div>`
-      : !DEMO && !d.candidate_notified ? html`<p class="aide">Le candidat n'a pas reçu d'e-mail : contactez-le au ${d.phone}.</p>` : ""}
+      : html`${!DEMO && !d.candidate_notified ? html`<p class="aide">Le candidat n'a pas reçu d'e-mail : contactez-le au ${d.phone}.</p>` : ""}${d.status === "acceptee" && d.user_id ? html`<div class="boutons"><button class="bouton clair" data-action="lien-demande" data-id="${d.id}">Lien WhatsApp</button></div>` : ""}`}
     <div class="boutons"><button class="supprimer-historique" data-action="suppr-demande" data-id="${d.id}">Supprimer de l'historique</button></div></article>`;
 
   const champRegion = (code, val = "") => code === "SN"
@@ -330,7 +330,7 @@
         <form data-form="vendeur" class="formulaire ligne"><label>E-mail<input type="email" name="email" required maxlength="120"></label><label>Nom de sa boutique<input name="boutique" required minlength="2" maxlength="60"></label><label>Téléphone<input name="tel" type="tel" maxlength="20"></label><button class="bouton">Ajouter</button></form></div>
       <div class="tableau"><table><thead><tr><th>Boutique</th><th>Contact</th><th>État</th><th>Action</th></tr></thead><tbody>
         ${S.vendeurs.map(v => html`<tr><td><b>${v.shop_name}</b><br><small>${unPays(v.country).drapeau} ${[v.city, v.region].filter(Boolean).join(", ") || unPays(v.country).nom}</small></td><td>${v.email}<br>${v.phone}</td><td><span class="etiquette ${v.active ? "livree" : "annulee"}">${v.active ? "Actif" : "Désactivé"}</span></td>
-          <td>${v.role === "admin" ? "Administrateur" : html`<button class="bouton clair" data-action="activer" data-id="${v.id}" data-actif="${v.active ? "0" : "1"}">${v.active ? "Désactiver" : "Réactiver"}</button> ${v.active ? html`<button class="bouton clair" data-action="relancer" data-id="${v.id}">Envoyer un lien d'accès</button>` : ""}`}</td></tr>`)}</tbody></table></div>`,
+          <td>${v.role === "admin" ? "Administrateur" : html`<button class="bouton clair" data-action="activer" data-id="${v.id}" data-actif="${v.active ? "0" : "1"}">${v.active ? "Désactiver" : "Réactiver"}</button> ${v.active ? html`<button class="bouton clair" data-action="relancer" data-id="${v.id}">Envoyer un lien d'accès</button> <button class="bouton clair" data-action="lien-direct" data-id="${v.id}">Lien WhatsApp</button>` : ""}`}</td></tr>`)}</tbody></table></div>`,
     suivi() {
       const echecs = autres().filter(l => ["refusee", "annulee"].includes(l.status));
       const suspect = v => v.refusees + v.annulees >= 3 && (v.refusees + v.annulees) / v.total >= 0.3;
@@ -442,14 +442,16 @@
     : html`<button class="bouton danger" data-action="bloquer" data-id="${p.id}">Bloquer</button>`;
 
   /* Après une décision : confirme, ou propose le lien à transmettre si l'e-mail n'est pas parti. */
-  async function annoncer(r, texte, tel, pays) {
+  async function annoncer(r, texte, tel, pays, direct = false) {
     await naviguer(true);
     if (r?.demo) return dire(texte + " (démonstration : aucun e-mail)");
     if (r?.envoye) return dire(texte + " : e-mail envoyé");
     const n = tel ? numeroWa(tel, pays) : "";
-    const message = r?.lien ? "Bonjour 👋 Ta demande est validée, bienvenue sur EMarket ! 🎉\n\nVoici ton lien d'accès personnel (il ne sert qu'une fois : ouvre-le quand tu veux) :\n👉 " + r.lien + "\n\nChoisis ton mot de passe, puis ajoute tes produits (jusqu'à 5 photos chacun). Si tu as une question, écris-moi ici. Merci"
+    const message = r?.lien ? (direct
+      ? "Bonjour 👋 Voici ton lien d'accès personnel EMarket (il ne sert qu'une fois : ouvre-le quand tu veux) :\n👉 " + r.lien + "\n\nChoisis ton mot de passe, puis connecte-toi à ton espace vendeur. Si tu as une question, écris-moi ici. Merci"
+      : "Bonjour 👋 Ta demande est validée, bienvenue sur EMarket ! 🎉\n\nVoici ton lien d'accès personnel (il ne sert qu'une fois : ouvre-le quand tu veux) :\n👉 " + r.lien + "\n\nChoisis ton mot de passe, puis ajoute tes produits (jusqu'à 5 photos chacun). Si tu as une question, écris-moi ici. Merci")
       : "Réponse à votre demande vendeur EMarket : elle n'a pas été retenue.";
-    fenetre("E-mail non envoyé", html`<p>${texte}, mais l'e-mail n'est pas parti. Envoyez ce message à la personne (le lien est personnel).</p>
+    fenetre(direct ? "Lien d'accès" : "E-mail non envoyé", html`<p>${texte}${direct ? "" : ", mais l'e-mail n'est pas parti"}. Envoyez ce message à la personne (le lien est personnel).</p>
       ${r?.lien ? html`<div class="formulaire"><label>Lien personnel<input id="copie-lien" readonly value="${r.lien}"></label></div><div class="boutons"><button type="button" class="bouton" data-action="copier" data-cible="copie-lien">Copier le lien</button></div>` : ""}
       <div class="formulaire"><label>Message prêt à envoyer<textarea id="copie-message" readonly rows="8">${message}</textarea></label></div>
       <div class="boutons"><button type="button" class="bouton clair" data-action="copier" data-cible="copie-message">Copier le message</button></div>
@@ -642,6 +644,7 @@
       catch { c.focus(); c.select(); if (!document.execCommand("copy")) throw new Error("Copie impossible : sélectionnez le texte et copiez-le"); }
       dire("Copié");
     },
+    "lien-demande": async el => { const d = S.demandes.find(x => x.id === Number(el.dataset.id)); if (!d?.user_id) return; await annoncer(await DB.relancer(d.user_id, "lien"), "Lien créé", d.phone, d.country, true); },
     "suppr-demande": async el => {
       const d = S.demandes.find(x => x.id === Number(el.dataset.id));
       if (await demander("Supprimer définitivement la demande de « " + d.shop_name + " » ?" + (d.status === "acceptee" ? " Le compte vendeur reste en place." : ""))) return agir(DB.supprimerDemande(d.id), "Demande supprimée");
@@ -656,6 +659,7 @@
     "nom-accepter": async el => { if (await demander("Accepter ce changement de nom ? Le lien de la boutique changera.")) await agir(DB.deciderNom(Number(el.dataset.id), true, ""), "Nom changé"); },
     "nom-refuser": el => fenetre("Refuser le changement de nom", html`<form data-form="nom-refus" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif du refus (obligatoire, visible par le vendeur)<textarea name="motif" required minlength="3" maxlength="300" rows="3"></textarea></label><button class="bouton">Confirmer le refus</button></form>`),
     relancer: async el => { const v = S.vendeurs.find(x => x.id === el.dataset.id); await annoncer(await DB.relancer(v.id), "Lien créé", v.phone, v.country); },
+    "lien-direct": async el => { const v = S.vendeurs.find(x => x.id === el.dataset.id); await annoncer(await DB.relancer(v.id, "lien"), "Lien créé", v.phone, v.country, true); },
     bloquer: el => fenetre("Bloquer le produit", html`<form data-form="blocage" data-id="${Number(el.dataset.id)}" class="formulaire"><label>Motif affiché au vendeur<input name="motif" required minlength="3" maxlength="300"></label><button class="bouton">Bloquer</button></form>`),
     debloquer: el => agir(DB.moderer(Number(el.dataset.id), false, ""), "Produit débloqué : le vendeur peut le republier"),
     classer: el => agir(DB.classer(Number(el.dataset.id)), "Signalement classé"),

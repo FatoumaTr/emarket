@@ -114,7 +114,7 @@
       demanderVendeur: d => fonction({ ...d, action: "demander" }),
       demandes: async () => ok(await sb.from("vendor_applications").select("*").order("created_at", { ascending: false }).limit(300)),
       decider: (id, action, motif) => fonction({ action, id, motif }),
-      relancer: vendeur => fonction({ action: "relancer", vendeur }),
+      relancer: (vendeur, canal) => fonction({ action: "relancer", vendeur, ...(canal ? { canal } : {}) }),
       oubliVendeur: email => fonction({ action: "oubli", email }),
       renommerBoutique: async nom => { ok(await sb.rpc("renommer_ma_boutique", { p_nom: nom })); },
       changementsNom: async () => ok(await sb.from("name_changes").select("*").order("created_at", { ascending: false }).limit(100)),

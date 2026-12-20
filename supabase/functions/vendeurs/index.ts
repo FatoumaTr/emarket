@@ -173,6 +173,8 @@ export async function traiter(req: Request, { db, env, envoyer = fetch }: Deps):
       if (!p || p.role !== "vendor" || !p.active) throw new Refus("Vendeur introuvable ou désactivé");
       if (!site) throw new Refus("Ajoutez le secret SITE_URL à la fonction", 500);
       const { lien } = await lienAcces(p.email);
+      // canal « lien » : aucun e-mail. Le lien est rendu à l'administrateur, qui l'envoie lui-même (WhatsApp, SMS)
+      if (d.canal === "lien") return repondre({ ok: true, envoye: false, lien });
       const envoye = await courriel(p.email, "Votre accès vendeur EMarket", texteAcces(p.shop_name, lien));
       return repondre({ ok: true, envoye, lien: envoye ? "" : lien });
     }
